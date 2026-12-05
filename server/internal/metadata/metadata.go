@@ -21,28 +21,22 @@ import (
 	"github.com/mmcdole/kivo/internal/tasks"
 )
 
-var (
-	// ErrNotFound means there is no such movie, series, episode, work or image.
-	ErrNotFound = fault.New(fault.NotFound, "not found")
-	// ErrUnavailable means a provider is down, is limiting our requests, or
-	// rejected our key, and nothing cached can stand in. Try again later.
-	ErrUnavailable = fault.New(fault.Unavailable, "provider unavailable")
-	// ErrBadImage means an image can't be used. It may not be a raster type
-	// we accept (SVG never is), or it may be too large, have too many
-	// pixels, or fail to decode. A refresh tries the next image instead.
-	ErrBadImage = fault.New(fault.Invalid, "unusable image")
-	// ErrNoSuchArtwork means a work has no artwork of the kind asked for.
-	ErrNoSuchArtwork = fault.New(fault.Invalid, "no artwork of that kind")
-)
+// Service fetches provider data, normalizes it into catalog, and keeps each
+// work's artwork. Every fetch goes through one pipeline: cache, outage check,
+// single-flight, rate limit, egress, then cache write. Service never decides
+// which work a file belongs to. identify does that, using the read-only
+// searches here.
+type Service struct {
+	db   *store.DB
+	q    *dbq.Queries
+	deps Deps
 
-// Imager re-encodes artwork. media's ffmpeg runner implements it.
-type Imager interface {
-	Image(ctx context.Context, src string, outs []media.ImageOut) ([]byte, error)
-}
+	imageCache string // cache/images
 
-// Tasks enqueues items to be done now. tasks.Runner implements it.
-type Tasks interface {
-	Enqueue(task string, items ...id.ID)
+	fetcher *fetcher
+	video   VideoProvider
+	books   BookProvider // nil when there is no book provider
+	anime   AnimeMapping
 }
 
 // Deps are the service's collaborators and folders.
@@ -51,7 +45,7 @@ type Deps struct {
 	Imager   Imager
 	Settings *config.Store
 	Events   *events.Bus
-	Tasks    Tasks
+	Tasks    tasks.Enqueuer
 	CacheDir string // the server's cache directory; artwork goes in its images folder
 	ImageDir string // data/images, where uploaded artwork's originals are kept
 }
@@ -69,22 +63,9 @@ type Options struct {
 	Anime AnimeMapping
 }
 
-// Service fetches provider data, normalizes it into catalog, and keeps each
-// work's artwork. Every fetch goes through one pipeline: cache, outage check,
-// single-flight, rate limit, egress, then cache write. Service never decides
-// which work a file belongs to. identify does that, using the read-only
-// searches here.
-type Service struct {
-	db   *store.DB
-	q    *dbq.Queries
-	deps Deps
-
-	imageCache string // cache/images
-
-	fetcher *fetcher
-	video   VideoProvider
-	books   BookProvider // nil when there is no book provider
-	anime   AnimeMapping
+// Imager re-encodes artwork. media's ffmpeg runner implements it.
+type Imager interface {
+	Image(ctx context.Context, src string, outs []media.ImageOut) ([]byte, error)
 }
 
 // New returns the service.
@@ -107,6 +88,20 @@ func New(db *store.DB, d Deps, opt Options) *Service {
 	}
 	return s
 }
+
+var (
+	// ErrNotFound means there is no such movie, series, episode, work or image.
+	ErrNotFound = fault.New(fault.NotFound, "not found")
+	// ErrUnavailable means a provider is down, is limiting our requests, or
+	// rejected our key, and nothing cached can stand in. Try again later.
+	ErrUnavailable = fault.New(fault.Unavailable, "provider unavailable")
+	// ErrBadImage means an image can't be used. It may not be a raster type
+	// we accept (SVG never is), or it may be too large, have too many
+	// pixels, or fail to decode. A refresh tries the next image instead.
+	ErrBadImage = fault.New(fault.Invalid, "unusable image")
+	// ErrNoSuchArtwork means a work has no artwork of the kind asked for.
+	ErrNoSuchArtwork = fault.New(fault.Invalid, "no artwork of that kind")
+)
 
 // taskPruneProviderCache nightly removes long-expired provider responses and
 // image files that nothing refers to.
