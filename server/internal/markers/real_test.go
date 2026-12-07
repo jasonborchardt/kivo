@@ -14,7 +14,6 @@ import (
 
 	"github.com/mmcdole/kivo/internal/catalog"
 	"github.com/mmcdole/kivo/internal/catalog/catalogtest"
-	"github.com/mmcdole/kivo/internal/config"
 	"github.com/mmcdole/kivo/internal/id"
 	"github.com/mmcdole/kivo/internal/markers/detect"
 	"github.com/mmcdole/kivo/internal/media"
@@ -81,11 +80,7 @@ func TestRealMarkers(t *testing.T) {
 		files = append(files, file)
 	}
 
-	settings, err := config.Open(ctx, b.DB, config.Options{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	a := New(b.DB, Deps{Catalog: b.Catalog, Media: ffmpeg.New(bin, ""), Tasks: &fakeTasks{}, Settings: settings, CacheDir: t.TempDir()})
+	a := New(b.DB, Deps{Catalog: b.Catalog, Media: ffmpeg.New(bin, ""), Tasks: &fakeTasks{}, CacheDir: t.TempDir()})
 	for _, f := range files {
 		if err := a.find(t.Context(), f); err != nil {
 			t.Fatal(err)
@@ -97,7 +92,7 @@ func TestRealMarkers(t *testing.T) {
 			t.Fatal(err)
 		}
 		at := time.Duration(5+5*i) * time.Second
-		if len(rows) != 1 || rows[0].Kind != detect.Intro || rows[0].Source != fromFingerprint ||
+		if len(rows) != 1 || rows[0].Kind != detect.Intro || rows[0].Source != string(FingerprintSource) ||
 			(time.Duration(rows[0].StartMs)*time.Millisecond-at).Abs() > 2500*time.Millisecond ||
 			(time.Duration(rows[0].EndMs.Int64)*time.Millisecond-at-40*time.Second).Abs() > 4*time.Second {
 			t.Errorf("episode %d: %+v, want an intro from %v to %v", i+1, rows, at, at+40*time.Second)

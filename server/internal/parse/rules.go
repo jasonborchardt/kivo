@@ -105,10 +105,9 @@ func sxxeyy(sc *scan, m []int, g *Guess) bool {
 		return false
 	}
 	x := readSuffix(s, m[5], true, false)
-	eps, pos := episodes(s, x.end, atoi(s[m[4]:m[5]]), true)
+	eps, _ := episodes(s, x.end, atoi(s[m[4]:m[5]]), true)
 	g.Season, g.Episodes = season, eps
 	x.apply(g)
-	splitPart(s, pos, g)
 	return true
 }
 
@@ -121,20 +120,19 @@ func sxxYY(sc *scan, m []int, g *Guess) bool {
 	return true
 }
 
-func dateYMD(sc *scan, m []int, g *Guess) bool {
-	s := sc.s
-	if s[m[4]:m[5]] != s[m[8]:m[9]] || digitAt(s, m[11]) {
-		return false
-	}
-	return sc.p.airDate(atoi(s[m[2]:m[3]]), atoi(s[m[6]:m[7]]), atoi(s[m[10]:m[11]]), g)
-}
+func dateYMD(sc *scan, m []int, g *Guess) bool { return dateRule(sc, m, g, false) }
+func dateDMY(sc *scan, m []int, g *Guess) bool { return dateRule(sc, m, g, true) }
 
-func dateDMY(sc *scan, m []int, g *Guess) bool {
+func dateRule(sc *scan, m []int, g *Guess, dmy bool) bool {
 	s := sc.s
 	if s[m[4]:m[5]] != s[m[8]:m[9]] || digitAt(s, m[11]) {
 		return false
 	}
-	return sc.p.airDate(atoi(s[m[10]:m[11]]), atoi(s[m[6]:m[7]]), atoi(s[m[2]:m[3]]), g)
+	a, b, c := atoi(s[m[2]:m[3]]), atoi(s[m[6]:m[7]]), atoi(s[m[10]:m[11]])
+	if dmy {
+		return sc.p.airDate(c, b, a, g)
+	}
+	return sc.p.airDate(a, b, c, g)
 }
 
 // airDate sets g.AirDate when y-mo-d is a real date from 1900 to 14 days
@@ -243,22 +241,20 @@ func seasonOnly(sc *scan, m []int, g *Guess) bool {
 	return true
 }
 
-// suffix is what may follow an episode number: a split letter (05a), a
-// revision (v2), or a decimal special (12.5).
+// suffix is what may follow an episode number: a revision (v2), or a
+// decimal special (12.5).
 type suffix struct {
-	split    string
 	revision int
 	special  bool
 	end      int // the position after the suffix
 }
 
-// readSuffix reads the suffix at pos. Each rule says whether a split letter
-// or a decimal can follow its numbers. After S01E01, a ".1" is the next
-// token, but after an anime number it marks a special.
-func readSuffix(s string, pos int, split, decimal bool) suffix {
+// readSuffix reads the suffix at pos. Each rule says whether a trailing
+// letter (05a) or a decimal can follow its numbers. After S01E01, a ".1"
+// is the next token, but after an anime number it marks a special.
+func readSuffix(s string, pos int, letter, decimal bool) suffix {
 	x := suffix{end: pos}
-	if c := lower(byteAt(s, x.end)); split && c >= 'a' && c <= 'd' && !wordAt(s, x.end+1) {
-		x.split = string(c)
+	if c := lower(byteAt(s, x.end)); letter && c >= 'a' && c <= 'd' && !wordAt(s, x.end+1) {
 		x.end++
 	}
 	at := x.end // v2, or _v2 after a separator
@@ -277,7 +273,7 @@ func readSuffix(s string, pos int, split, decimal bool) suffix {
 }
 
 func (x suffix) apply(g *Guess) {
-	g.SplitPart, g.Revision, g.Special = x.split, x.revision, x.special
+	g.Revision, g.Special = x.revision, x.special
 }
 
 // contRe reads one more episode after the first, such as "-E03", "E03",
@@ -338,19 +334,6 @@ func numberEnds(s string, i int) bool {
 func atTail(s string, i int) bool {
 	rest := strings.TrimLeft(s[i:], " ._")
 	return rest == "" || strings.IndexByte("[(", rest[0]) >= 0
-}
-
-// splitPartRe reads " - part1" or ".pt2" after an episode as its split
-// part.
-var splitPartRe = regexp.MustCompile(`(?i)^[ ._-]{1,3}(?:part|pt)[ ._]?(\d{1,2})`)
-
-func splitPart(s string, pos int, g *Guess) {
-	if g.SplitPart != "" {
-		return
-	}
-	if m := splitPartRe.FindStringSubmatchIndex(s[pos:]); m != nil && !wordAt(s, pos+m[3]) {
-		g.SplitPart = s[pos+m[2] : pos+m[3]]
-	}
 }
 
 // isYear reports whether a number is a plausible year. The number rules

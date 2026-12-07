@@ -8,9 +8,9 @@ import (
 	"sync"
 	"time"
 
+	"github.com/mmcdole/kivo/internal/activity"
 	"github.com/mmcdole/kivo/internal/catalog"
 	"github.com/mmcdole/kivo/internal/config"
-	"github.com/mmcdole/kivo/internal/health"
 	"github.com/mmcdole/kivo/internal/id"
 	"github.com/mmcdole/kivo/internal/media"
 	"github.com/mmcdole/kivo/internal/scan/dbq"
@@ -29,9 +29,8 @@ type Scanner struct {
 	watchingChanged chan struct{} // buffered 1; signals that the file watching setting was saved
 	foldersChanged  chan struct{} // buffered 1; signals that a library's folders were added or removed
 
-	mu       sync.Mutex
-	problems map[string]health.Problem // keyed by code plus folder
-	asked    map[id.ID]*request        // what each library's next scan covers
+	mu    sync.Mutex
+	asked map[id.ID]*request // what each library's next scan covers
 }
 
 // request is what a library's next scan covers: every folder, or only the
@@ -89,6 +88,7 @@ type Deps struct {
 	// Previews and Subtitles ask for the work that follows a file's probe.
 	Previews  Previews
 	Subtitles Subtitles
+	Problems  activity.ProblemSink
 }
 
 // New returns a scanner.
@@ -99,7 +99,7 @@ func New(db *store.DB, d Deps, opt Options) *Scanner {
 	return &Scanner{
 		db: db, q: dbq.New(db.Reader()), deps: d, opt: opt,
 		newNotifier: newFSNotifier, watchingChanged: make(chan struct{}, 1), foldersChanged: make(chan struct{}, 1),
-		problems: map[string]health.Problem{}, asked: map[id.ID]*request{},
+		asked: map[id.ID]*request{},
 	}
 }
 
@@ -117,9 +117,8 @@ const (
 
 // The steps of a library's scan, as its progress names them.
 const (
-	StepWalk     = "walk"     // finding files, a folder at a time
-	StepProbe    = "probe"    // reading new or changed files
-	StepIdentify = "identify" // identifying what it read, the Identifier's task as a step of the scan
+	StepWalk  = "walk"  // finding files, a folder at a time
+	StepProbe = "probe" // reading new or changed files
 )
 
 // Tasks returns the package's tasks, for cmd/kivo to add. Two libraries
@@ -224,32 +223,25 @@ func (s *Scanner) DeleteLibrary(ctx context.Context, lib id.ID) error {
 	})
 }
 
-// ScanLibrary asks for a scan of every folder of a library.
-func (s *Scanner) ScanLibrary(ctx context.Context, lib id.ID) error {
-	if _, err := s.deps.Catalog.Library(ctx, lib); err != nil {
-		return err
-	}
-	s.askAll(lib)
-	return nil
-}
-
-// ScanLibraryFullWalk is like ScanLibrary, but asks for a full walk that
-// lists every directory.
-func (s *Scanner) ScanLibraryFullWalk(ctx context.Context, lib id.ID) error {
+// ScanLibrary asks for a scan of every folder of a library. When full is true,
+// every directory is listed regardless of mtime.
+func (s *Scanner) ScanLibrary(ctx context.Context, lib id.ID, full bool) error {
 	l, err := s.deps.Catalog.Library(ctx, lib)
 	if err != nil {
 		return err
 	}
-	err = s.db.Write(ctx, func(ctx context.Context, tx *store.Tx) error {
-		for _, f := range l.Folders {
-			if err := dbq.New(tx).RequestFullWalk(ctx, f.ID); err != nil {
-				return err
+	if full {
+		err = s.db.Write(ctx, func(ctx context.Context, tx *store.Tx) error {
+			for _, f := range l.Folders {
+				if err := dbq.New(tx).RequestFullWalk(ctx, f.ID); err != nil {
+					return err
+				}
 			}
+			return nil
+		})
+		if err != nil {
+			return err
 		}
-		return nil
-	})
-	if err != nil {
-		return err
 	}
 	s.askAll(lib)
 	return nil
@@ -372,32 +364,4 @@ func (s *Scanner) drain(ctx context.Context, step func(context.Context, *store.T
 		return k, err
 	})
 	return n, err
-}
-
-// Health reports unreachable folders and watcher trouble.
-func (s *Scanner) Health(context.Context) []health.Problem {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	out := make([]health.Problem, 0, len(s.problems))
-	for _, p := range s.problems {
-		out = append(out, p)
-	}
-	return out
-}
-
-// setProblem reports p under key. It keeps the time the problem was first
-// reported.
-func (s *Scanner) setProblem(key string, p health.Problem) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if old, ok := s.problems[key]; ok {
-		p.RaisedAt = old.RaisedAt
-	}
-	s.problems[key] = p
-}
-
-func (s *Scanner) clearProblem(key string) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	delete(s.problems, key)
 }

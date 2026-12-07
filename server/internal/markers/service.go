@@ -8,7 +8,7 @@ import (
 	"github.com/mmcdole/kivo/internal/cachedir"
 	"github.com/mmcdole/kivo/internal/catalog"
 	"github.com/mmcdole/kivo/internal/config"
-	"github.com/mmcdole/kivo/internal/health"
+	"github.com/mmcdole/kivo/internal/disk"
 	"github.com/mmcdole/kivo/internal/markers/dbq"
 	"github.com/mmcdole/kivo/internal/markers/detect"
 	"github.com/mmcdole/kivo/internal/media"
@@ -28,7 +28,6 @@ type Media interface {
 	Sample(ctx context.Context, req media.SampleRequest) (media.Sample, error)
 	// Chromaprint reports whether Sample can fingerprint audio.
 	Chromaprint(ctx context.Context) bool
-	Capabilities() media.Capabilities
 }
 
 // Deps are the service's collaborators and folders.
@@ -36,12 +35,11 @@ type Deps struct {
 	Catalog *catalog.Catalog
 	Media   Media
 	Tasks   tasks.Enqueuer
-	// Settings holds the accelerator setting, which picks the device that
-	// may decode keyframes.
-	Settings *config.Store
 	// CacheDir is the cache/ folder. Fingerprints go in its markers/
 	// folder.
 	CacheDir string
+	// Room watches CacheDir free space; nil uses a local room.
+	Room *disk.Room
 }
 
 // Service finds episodes' intro and credits markers, and gives a play
@@ -55,22 +53,20 @@ type Service struct {
 	// names the fingerprint version, a fingerprint of an older version
 	// counts as not made, and it is pruned like an older generation's.
 	results cachedir.Results
-	room    health.Room
+	room    *disk.Room
 }
 
 // New returns the service. It removes whatever an interrupted read left in
 // the cache.
 func New(db *store.DB, d Deps) *Service {
-	s := &Service{
-		db: db, q: dbq.New(db.Reader()), deps: d,
-		room: health.Room{Dir: d.CacheDir, Problem: health.Problem{
-			Component: "markers", Code: "cacheFull",
-			Message: "The cache disk is almost full. Finding intro and credits is paused.",
-		}},
+	room := d.Room
+	if room == nil {
+		room = &disk.Room{Dir: d.CacheDir}
 	}
+	s := &Service{db: db, q: dbq.New(db.Reader()), deps: d, room: room}
 	s.results = cachedir.Results{
 		Dir: filepath.Join(d.CacheDir, "markers"), Version: detect.FingerprintVersion,
-		Generations: d.Catalog.Generations, Room: &s.room,
+		Generations: d.Catalog.Generations, Room: s.room,
 	}
 	_ = os.RemoveAll(filepath.Join(s.results.Dir, cachedir.Temp))
 	return s
@@ -86,9 +82,4 @@ func (s *Service) Tasks() []tasks.Task {
 			PendingCount: s.pendingCount, Failed: s.failed, Retry: s.retry}},
 		{Name: taskPruneMarkers, Schedule: tasks.Nightly, Maintenance: true, Work: tasks.Func(s.prune)},
 	}
-}
-
-// Health implements health.Reporter. It reports a full cache disk.
-func (s *Service) Health(ctx context.Context) []health.Problem {
-	return s.room.Health(ctx)
 }

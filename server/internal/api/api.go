@@ -16,7 +16,6 @@ import (
 	"github.com/mmcdole/kivo/internal/config"
 	"github.com/mmcdole/kivo/internal/discovery"
 	"github.com/mmcdole/kivo/internal/events"
-	"github.com/mmcdole/kivo/internal/health"
 	"github.com/mmcdole/kivo/internal/identify"
 	"github.com/mmcdole/kivo/internal/markers"
 	"github.com/mmcdole/kivo/internal/metadata"
@@ -49,11 +48,8 @@ type Deps struct {
 	Markers   *markers.Service
 	Events    *events.Bus
 	Tasks     *tasks.Runner
-	// Problems lists the open problems of each component, for the problems
-	// page.
-	Problems *health.Registry
 	// Logs are the recent log lines, for admins to read.
-	Logs     *health.Logs
+	Logs     *Logs
 	Settings *config.Store
 	// Discovery names the server's local URLs, for the server info.
 	Discovery *discovery.Responder
@@ -95,7 +91,6 @@ type Server struct {
 	mux     *http.ServeMux
 	handler http.Handler
 	web     *webApp
-	metrics *metrics
 	// errorReports holds the client error reports' rate limits.
 	errorReports errorReports
 
@@ -118,7 +113,7 @@ func New(d Deps, opt Options) (*Server, error) {
 	}
 	s := &Server{
 		deps: d, proxies: opt.TrustedProxies,
-		log: opt.Logger, routes: routes, mux: http.NewServeMux(), web: web, metrics: newMetrics(),
+		log: opt.Logger, routes: routes, mux: http.NewServeMux(), web: web,
 		closing: make(chan struct{}),
 	}
 	s.register()

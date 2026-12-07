@@ -34,8 +34,7 @@ const (
 	artworkPoster   = "poster"
 	artworkBackdrop = "backdrop"
 	artworkLogo     = "logo"
-	artworkBanner   = "banner"
-	artworkThumb    = "thumb" // landscape artwork with the title on it
+	artworkThumb    = "thumb" // a trailer's thumbnail
 	artworkStill    = "still" // a frame from an episode
 	personPhoto     = "photo"
 )
@@ -47,7 +46,6 @@ var imageWidths = map[string][]int{
 	artworkPoster:   {240, 480, 960},
 	artworkBackdrop: {640, 1280, 1920, 3840},
 	artworkLogo:     {400, 800},
-	artworkBanner:   {500, 1000},
 	artworkThumb:    {640, 1280},
 	artworkStill:    {320, 640},
 	personPhoto:     {185, 370},
@@ -74,13 +72,10 @@ const (
 // next refresh encodes it again. If the cache lost the file, ImagePath
 // returns ErrNotFound and writes nothing; the work's next refresh rebuilds
 // it.
-//
-// For the ID of a file that Artwork offers as a choice, ImagePath serves
-// its preview.
 func (s *Service) ImagePath(ctx context.Context, img id.ID, width int) (string, error) {
 	row, err := s.q.GetImage(ctx, img)
 	if errors.Is(err, sql.ErrNoRows) {
-		return s.previewPath(ctx, img)
+		return "", fmt.Errorf("%w: image %s", ErrNotFound, img)
 	}
 	if err != nil {
 		return "", err
@@ -337,10 +332,9 @@ func (s *Service) deleteFiles(img id.ID, kind string) {
 // before its row is recorded.
 const pruneAge = time.Hour
 
-// pruneImages removes files in cache/images that no image and no offered
-// artwork refers to, such as the files of deleted works. It also removes
-// whatever an interrupted encode left in .tmp. The uploaded originals in
-// data/images are never touched.
+// pruneImages removes files in cache/images that no image refers to, such as
+// the files of deleted works. It also removes whatever an interrupted encode
+// left in .tmp. The uploaded originals in data/images are never touched.
 func (s *Service) pruneImages(ctx context.Context) (int, error) {
 	paths, err := filepath.Glob(filepath.Join(s.imageCache, "*", "*"))
 	if err != nil {
@@ -364,16 +358,11 @@ func (s *Service) pruneImages(ctx context.Context) (int, error) {
 	}
 	ids := id.Set(slices.Collect(maps.Keys(byImage))...)
 	err = s.db.Read(ctx, func(tx *sql.Tx) error {
-		q := dbq.New(tx)
-		images, err := q.KnownImages(ctx, ids)
+		images, err := dbq.New(tx).KnownImages(ctx, ids)
 		if err != nil {
 			return err
 		}
-		offered, err := q.KnownArtwork(ctx, ids)
-		if err != nil {
-			return err
-		}
-		for _, img := range slices.Concat(images, offered) {
+		for _, img := range images {
 			delete(byImage, img)
 		}
 		return nil

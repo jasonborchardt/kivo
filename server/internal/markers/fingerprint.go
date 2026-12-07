@@ -1,20 +1,16 @@
 package markers
 
 import (
-	"cmp"
 	"context"
 	"database/sql"
 	"encoding/json"
 	"errors"
-	"log/slog"
 	"os"
 	"path/filepath"
-	"slices"
 	"time"
 
 	"github.com/mmcdole/kivo/internal/cachedir"
 	"github.com/mmcdole/kivo/internal/catalog"
-	"github.com/mmcdole/kivo/internal/config"
 	"github.com/mmcdole/kivo/internal/id"
 	"github.com/mmcdole/kivo/internal/markers/dbq"
 	"github.com/mmcdole/kivo/internal/markers/detect"
@@ -38,13 +34,6 @@ const (
 	// folder.
 	fingerprintFile = "fingerprint.json"
 )
-
-// fileToRead is a file to fingerprint, with its part number in its version
-// and the version's number of parts.
-type fileToRead struct {
-	catalog.File
-	part, parts int
-}
 
 // find finds one episode file's markers. It fingerprints the file, unless
 // its library finds no markers or the file is fingerprinted already. Then
@@ -81,7 +70,7 @@ func (s *Service) find(ctx context.Context, file id.ID) error {
 		if err := s.room.Check(); err != nil {
 			return err
 		}
-		fp, err := s.fingerprint(ctx, fileToRead{File: f, part: int(ep.Part.Int64), parts: int(ep.Parts)}, ep.OriginalLanguage)
+		fp, err := s.fingerprint(ctx, f, ep.OriginalLanguage)
 		switch {
 		case ctx.Err() != nil:
 			return ctx.Err() // the task stopped or the window closed, which isn't the file's failure
@@ -111,17 +100,8 @@ func (s *Service) settled(ctx context.Context, file id.ID, rules int64) (bool, e
 // list directly rather than loading full catalog.File records for every
 // episode.
 func (s *Service) waiting(ctx context.Context, season id.ID) (bool, error) {
-	if _, err := s.q.Season(ctx, season); errors.Is(err, sql.ErrNoRows) {
-		return false, nil
-	} else if err != nil {
-		return false, err
-	}
-	rows, err := s.q.SeasonFiles(ctx, season)
+	_, rows, err := s.seasonRows(ctx, season)
 	if err != nil || len(rows) == 0 {
-		return false, err
-	}
-	lib, err := s.deps.Catalog.Library(ctx, rows[0].LibraryID)
-	if err != nil || lib.Markers == catalog.Never {
 		return false, err
 	}
 	seen := make(map[id.ID]bool, len(rows))
@@ -141,26 +121,23 @@ func (s *Service) waiting(ctx context.Context, season id.ID) (bool, error) {
 	return false, nil
 }
 
-// fingerprint reads a file's head if it's its version's first part. It
-// reads the file's tail, with the pictures of its keyframes, if it's the
-// last part. It reads the audio track in the series' language, or else the
+// fingerprint reads a file's head and tail, with the pictures of its tail's
+// keyframes. It reads the audio track in the series' language, or else the
 // first audio track. A file without audio gets an empty fingerprint.
-func (s *Service) fingerprint(ctx context.Context, f fileToRead, language string) (*detect.Fingerprint, error) {
-	audio, ok := audioTrack(f.File, language)
+func (s *Service) fingerprint(ctx context.Context, f catalog.File, language string) (*detect.Fingerprint, error) {
+	audio, ok := audioTrack(f, language)
 	if !ok {
 		return &detect.Fingerprint{}, nil
 	}
 	d := f.Probe.Duration
 	var fp detect.Fingerprint
 	var err error
-	if f.part == 1 {
-		fp.Head, err = s.sample(ctx, media.SampleRequest{Path: f.File.Path(), AudioTrack: audio, Length: min(time.Duration(float64(d)*headShare), headMax)})
-	}
-	if err == nil && f.part == f.parts {
+	fp.Head, err = s.sample(ctx, media.SampleRequest{Path: f.Path(), AudioTrack: audio, Length: min(time.Duration(float64(d)*headShare), headMax)})
+	if err == nil {
 		length := min(time.Duration(float64(d)*tailShare), tailMax)
-		req := media.SampleRequest{Path: f.File.Path(), AudioTrack: audio, Start: d - length, Length: length}
-		if v, ok := f.File.VideoTrack(); ok {
-			req.Video = &media.SampleVideo{Track: v.Index, Source: v, Accelerator: s.decoder(v)}
+		req := media.SampleRequest{Path: f.Path(), AudioTrack: audio, Start: d - length, Length: length}
+		if v, ok := f.VideoTrack(); ok {
+			req.Video = &media.SampleVideo{Track: v.Index, Source: v}
 		}
 		fp.Tail, err = s.sample(ctx, req)
 	}
@@ -168,45 +145,15 @@ func (s *Service) fingerprint(ctx context.Context, f fileToRead, language string
 }
 
 // sample reads one stretch, within a deadline of its length plus
-// readSlack. If a device fails to decode the keyframes, they are read again
-// on the CPU.
+// readSlack.
 func (s *Service) sample(ctx context.Context, req media.SampleRequest) (*detect.Window, error) {
-	read := func(req media.SampleRequest) (media.Sample, error) {
-		ctx, cancel := context.WithTimeout(ctx, req.Length+readSlack)
-		defer cancel()
-		return s.deps.Media.Sample(ctx, req)
-	}
-	got, err := read(req)
-	if err != nil && ctx.Err() == nil && req.Video != nil && req.Video.Accelerator != "" {
-		slog.InfoContext(ctx, "markers: keyframes not decoded on the device, so on the CPU", "accelerator", req.Video.Accelerator, "err", err)
-		req.Video.Accelerator = ""
-		got, err = read(req)
-	}
+	ctx, cancel := context.WithTimeout(ctx, req.Length+readSlack)
+	defer cancel()
+	got, err := s.deps.Media.Sample(ctx, req)
 	if err != nil {
 		return nil, err
 	}
 	return &detect.Window{Start: req.Start, Points: detect.PackPoints(got.Points), Silences: got.Silences, Keyframes: got.Keyframes}, nil
-}
-
-// decoder returns the accelerator that decodes a video track's keyframes,
-// as the accelerator setting allows. It picks the first accelerator that
-// decodes the track's format, among the backends that can hand frames to
-// the CPU. It returns "" to decode on the CPU.
-func (s *Service) decoder(v media.Track) media.Accelerator {
-	setting := s.deps.Settings.Get().Accelerator
-	if setting == config.AcceleratorNone {
-		return ""
-	}
-	format := media.VideoFormat{Codec: v.Codec, BitDepth: cmp.Or(v.BitDepth, 8)}
-	for _, c := range s.deps.Media.Capabilities().Accelerators {
-		if setting != config.AcceleratorAuto && string(c.Accelerator) != setting {
-			continue
-		}
-		if (c.Backend == media.VAAPI || c.Backend == media.QSV || c.Backend == media.NVENC) && slices.Contains(c.Decoders, format) {
-			return c.Accelerator
-		}
-	}
-	return ""
 }
 
 // audioTrack returns the audio track a file is fingerprinted from. It is

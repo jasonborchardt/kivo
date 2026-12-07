@@ -10,10 +10,7 @@ import (
 	"log/slog"
 	"path/filepath"
 	"runtime"
-	"strings"
 	"time"
-
-	"github.com/mmcdole/kivo/internal/health"
 )
 
 //go:embed migrations/*.sql
@@ -27,7 +24,7 @@ type DB struct {
 	writer *sql.DB
 	reader *sql.DB
 
-	problems []health.Problem
+	networkFS string
 }
 
 // Open opens the database at path, creating it if needed, and applies
@@ -81,14 +78,7 @@ func open(ctx context.Context, path string, migs fs.FS) (_ *DB, err error) {
 	}
 
 	if kind := networkFS(filepath.Dir(path)); kind != "" {
-		p := health.Problem{
-			Component: "store",
-			Code:      "databaseNotLocal",
-			Message:   fmt.Sprintf("The database is on a %s filesystem (%s). Network and FUSE filesystems can corrupt SQLite databases.", kind, path),
-			RaisedAt:  time.Now(),
-			Severity:  health.Warning,
-		}
-		db.problems = append(db.problems, p)
+		db.networkFS = kind
 		slog.WarnContext(ctx, "store: database not on a local disk", "path", path, "filesystem", kind)
 	}
 	return db, nil
@@ -113,23 +103,9 @@ func (db *DB) Path() string { return db.path }
 // satisfies sqlc's DBTX.
 func (db *DB) Reader() *sql.DB { return db.reader }
 
-// Health implements health.Reporter.
-func (db *DB) Health(context.Context) []health.Problem { return db.problems }
-
-// HandWritten returns the statement named name in src. src is a file of
-// hand-written queries that sqlc can't parse, laid out as sqlc expects,
-// with "-- name: Name :kind" before each statement. The statement's
-// @names are bound with sql.Named, which SQLite accepts as they are. A
-// name missing from src is a programming error, so HandWritten panics.
-func HandWritten(src, name string) string {
-	_, rest, ok := strings.Cut(src, "-- name: "+name+" ")
-	if !ok {
-		panic("store: no hand-written query " + name)
-	}
-	_, stmt, _ := strings.Cut(rest, "\n")
-	stmt, _, _ = strings.Cut(stmt, ";")
-	return strings.TrimSpace(stmt)
-}
+// NetworkFS names the network or FUSE filesystem holding the database, or
+// empty when the database is on a local disk.
+func (db *DB) NetworkFS() string { return db.networkFS }
 
 // Optimize refreshes the query planner's statistics where they've drifted
 // (SQLite's PRAGMA optimize) and checkpoints the WAL. The nightly

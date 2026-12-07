@@ -106,35 +106,33 @@ func (b *Batch) PutVersion(ctx context.Context, in VersionInput) (id.ID, error) 
 	}
 	affected = append(affected, in.Works...)
 
+	var v id.ID
 	if len(old) == 1 {
 		parts, err := q.VersionParts(ctx, old[0])
 		if err != nil {
 			return id.ID{}, err
 		}
 		if slices.EqualFunc(parts, in.Parts, func(p dbq.VersionPartsRow, f id.ID) bool { return p.FileID == f }) {
-			if err := setWorks(ctx, q, old[0], in.Works); err != nil {
-				return id.ID{}, err
-			}
-			if err := q.SetVersionEdition(ctx, dbq.SetVersionEditionParams{ID: old[0], Edition: nullString(in.Edition)}); err != nil {
-				return id.ID{}, err
-			}
-			if err := b.add(ctx, q, affected); err != nil {
-				return id.ID{}, err
-			}
-			return old[0], nil
+			v = old[0]
 		}
 	}
-	if err := deleteVersions(ctx, q, old); err != nil {
-		return id.ID{}, err
-	}
-	v := id.New()
-	if err := q.InsertVersion(ctx, dbq.InsertVersionParams{ID: v, Edition: nullString(in.Edition), CreatedAt: time.Now().UnixMilli()}); err != nil {
-		return id.ID{}, err
-	}
-	for i, f := range in.Parts {
-		err := q.SetPart(ctx, dbq.SetPartParams{VersionID: v, Part: sql.NullInt64{Int64: int64(i + 1), Valid: true}, FileID: f})
-		if err != nil {
+	if !v.IsZero() {
+		if err := q.SetVersionEdition(ctx, dbq.SetVersionEditionParams{ID: v, Edition: nullString(in.Edition)}); err != nil {
 			return id.ID{}, err
+		}
+	} else {
+		if err := deleteVersions(ctx, q, old); err != nil {
+			return id.ID{}, err
+		}
+		v = id.New()
+		if err := q.InsertVersion(ctx, dbq.InsertVersionParams{ID: v, Edition: nullString(in.Edition), CreatedAt: time.Now().UnixMilli()}); err != nil {
+			return id.ID{}, err
+		}
+		for i, f := range in.Parts {
+			err := q.SetPart(ctx, dbq.SetPartParams{VersionID: v, Part: sql.NullInt64{Int64: int64(i + 1), Valid: true}, FileID: f})
+			if err != nil {
+				return id.ID{}, err
+			}
 		}
 	}
 	if err := setWorks(ctx, q, v, in.Works); err != nil {
@@ -332,6 +330,35 @@ func episodesOfOneSeries(ctx context.Context, q *dbq.Queries, from, into id.ID) 
 		return dbq.Work{}, fmt.Errorf("%w: an episode merges only into another episode of its series", ErrInvalid)
 	}
 	return f, nil
+}
+
+// VersionLength is the works a version covers, its summed duration across
+// all parts, and whether it is a book.
+type VersionLength struct {
+	Works    []id.ID
+	Duration time.Duration
+	Book     bool
+}
+
+// VersionLength returns a version's covered works, summed part duration,
+// and whether it is a book in one query.
+func (c *Catalog) VersionLength(ctx context.Context, v id.ID) (VersionLength, error) {
+	rows, err := c.q.VersionLength(ctx, v)
+	if err != nil {
+		return VersionLength{}, err
+	}
+	if len(rows) == 0 {
+		return VersionLength{}, fmt.Errorf("%w: version %s", ErrNotFound, v)
+	}
+	out := VersionLength{
+		Works:    make([]id.ID, len(rows)),
+		Duration: time.Duration(rows[0].DurationMs) * time.Millisecond,
+		Book:     WorkKind(rows[0].Kind) == KindBook,
+	}
+	for i, r := range rows {
+		out.Works[i] = r.WorkID
+	}
+	return out, nil
 }
 
 // Version returns a version's parts and works, in order, and its edition

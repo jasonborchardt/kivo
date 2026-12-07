@@ -90,11 +90,6 @@ type tmdbVideos struct {
 	Results []tmdbVideo `json:"results"`
 }
 
-type tmdbExternalIDs struct {
-	IMDb string `json:"imdb_id"`
-	TVDB int    `json:"tvdb_id"`
-}
-
 // tmdbRecommendations is the first page of the titles TMDb recommends for
 // a movie or series, which its details append.
 type tmdbRecommendations struct {
@@ -158,7 +153,6 @@ type tmdbMovie struct {
 	Keywords struct {
 		Keywords []tmdbName `json:"keywords"`
 	} `json:"keywords"`
-	ExternalIDs     tmdbExternalIDs     `json:"external_ids"`
 	Images          tmdbImageSet        `json:"images"`
 	Translations    tmdbTranslations    `json:"translations"`
 	Videos          tmdbVideos          `json:"videos"`
@@ -191,7 +185,6 @@ type tmdbSeries struct {
 	Keywords struct {
 		Results []tmdbName `json:"results"`
 	} `json:"keywords"`
-	ExternalIDs     tmdbExternalIDs     `json:"external_ids"`
 	Images          tmdbImageSet        `json:"images"`
 	Translations    tmdbTranslations    `json:"translations"`
 	Videos          tmdbVideos          `json:"videos"`
@@ -236,14 +229,14 @@ type tmdbCollection struct {
 // smallest width, or wider.
 var tmdbPreview = map[string]string{artworkPoster: "w342", artworkBackdrop: "w780", artworkLogo: "w500", artworkStill: "w300"}
 
-// imagesOf converts a TMDb image set to Images, keeping only images with a
+// imagesOf converts a TMDb image set to providerImages, keeping only images with a
 // path. Each image's preview is the same image at its kind's preview size.
-func imagesOf(set tmdbImageSet, original string) Images {
-	list := func(imgs []tmdbImage, kind string) []Image {
-		var out []Image
+func imagesOf(set tmdbImageSet, original string) providerImages {
+	list := func(imgs []tmdbImage, kind string) []providerImage {
+		var out []providerImage
 		for _, img := range imgs {
 			if strings.HasPrefix(img.FilePath, "/") {
-				out = append(out, Image{
+				out = append(out, providerImage{
 					URL: tmdbImages + img.FilePath, Preview: strings.TrimSuffix(tmdbImages, "original") + tmdbPreview[kind] + img.FilePath,
 					Language: img.Lang, Score: img.Vote, Width: img.Width, Height: img.Height,
 				})
@@ -251,7 +244,7 @@ func imagesOf(set tmdbImageSet, original string) Images {
 		}
 		return out
 	}
-	return Images{
+	return providerImages{
 		Original: original, Posters: list(set.Posters, artworkPoster), Backdrops: list(set.Backdrops, artworkBackdrop),
 		Logos: list(set.Logos, artworkLogo), Stills: list(set.Stills, artworkStill),
 	}
@@ -305,22 +298,22 @@ func tmdbNames(ns []tmdbName) []string {
 }
 
 // castOf converts TMDb's cast to people, in billing order.
-func castOf(cast []tmdbCast) []Person {
+func castOf(cast []tmdbCast) []providerPerson {
 	cast = slices.Clone(cast)
 	slices.SortStableFunc(cast, func(a, b tmdbCast) int { return a.Order - b.Order })
-	out := make([]Person, len(cast))
+	out := make([]providerPerson, len(cast))
 	for i, c := range cast {
-		out[i] = Person{IDs: tmdbPerson(c.ID), Name: c.Name, Role: roleActor, Character: c.Character, Photo: profile(c.ProfilePath)}
+		out[i] = providerPerson{IDs: tmdbPerson(c.ID), Name: c.Name, Role: roleActor, Character: c.Character, Photo: profile(c.ProfilePath)}
 	}
 	return out
 }
 
 // crewOf returns the directors and writers in TMDb's crew.
-func crewOf(crew []tmdbCrew) []Person {
-	var out []Person
+func crewOf(crew []tmdbCrew) []providerPerson {
+	var out []providerPerson
 	for _, c := range crew {
 		if role := map[string]string{"Director": roleDirector, "Writer": roleWriter, "Screenplay": roleWriter}[c.Job]; role != "" {
-			out = append(out, Person{IDs: tmdbPerson(c.ID), Name: c.Name, Role: role, Photo: profile(c.ProfilePath)})
+			out = append(out, providerPerson{IDs: tmdbPerson(c.ID), Name: c.Name, Role: role, Photo: profile(c.ProfilePath)})
 		}
 	}
 	return out

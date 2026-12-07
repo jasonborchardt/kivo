@@ -32,7 +32,7 @@ var basic = fstest.MapFS{
 
 // baselineVersion is the embedded baseline's version, the oldest a database
 // can be for this release to open it.
-const baselineVersion = 53
+const baselineVersion = 78
 
 // A new database gets the embedded baseline and ends at the latest
 // migration's version.
@@ -613,10 +613,10 @@ func TestRestore(t *testing.T) {
 
 func TestSnapshotRefusesLowSpace(t *testing.T) {
 	db, _ := testDB(t, basic)
-	orig := freeBytes
-	t.Cleanup(func() { freeBytes = orig })
+	orig := freeSpace
+	t.Cleanup(func() { freeSpace = orig })
 	size, _ := fileSize(db.path)
-	freeBytes = func(string) (int64, bool) { return 2*size - 1, true }
+	freeSpace = func(string) (uint64, error) { return uint64(2*size - 1), nil }
 	dst := filepath.Join(t.TempDir(), "snap.db")
 	if err := db.Snapshot(context.Background(), dst); !errors.Is(err, ErrLowSpace) {
 		t.Fatalf("err = %v, want ErrLowSpace", err)

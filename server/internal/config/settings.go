@@ -14,6 +14,7 @@ import (
 	"net/url"
 	"reflect"
 	"regexp"
+	"slices"
 	"sync"
 	"sync/atomic"
 
@@ -104,7 +105,7 @@ func Defaults() Settings {
 var (
 	languageTag = regexp.MustCompile(`^[a-z]{2,3}(-[A-Z]{2})?$`)
 	countryCode = regexp.MustCompile(`^[A-Z]{2}$`)
-	accelerator = regexp.MustCompile(`^(vaapi|qsv|nvenc|videotoolbox):\S+$`)
+	accelerator = regexp.MustCompile(`^(vaapi|qsv|nvenc):\S+$`)
 )
 
 // ValidMetadataLanguage reports whether s is a valid metadata language for
@@ -394,11 +395,8 @@ func fieldsByKey(s *Settings) map[string]reflect.Value {
 // clone deep-copies s, so fn in Update can't alter the current settings'
 // slices.
 func clone(s Settings) Settings {
-	var out Settings
-	if err := json.Unmarshal(mustJSON(reflect.ValueOf(s)), &out); err != nil {
-		panic(err)
-	}
-	return out
+	s.LocalNetworks = slices.Clone(s.LocalNetworks)
+	return s
 }
 
 func mustJSON(v reflect.Value) []byte {

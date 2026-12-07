@@ -17,6 +17,7 @@ import (
 // about users, plays' owners, or which accelerator to use.
 type Transcoder struct {
 	deps Deps
+	keys KeyframeSource
 	st   storage // the streams' segments
 	dl   storage // the downloads' conversions
 }
@@ -24,13 +25,14 @@ type Transcoder struct {
 // Deps are a Transcoder's collaborators and folders.
 type Deps struct {
 	Media     Media
-	Keys      KeyframeSource
 	Dir       string // cache/transcode
 	Downloads string // cache/downloads
 }
 
 // Options configures a Transcoder.
 type Options struct {
+	// Keys reads a file's container keyframes. Nil reads the real container index.
+	Keys KeyframeSource
 	// Free reads the free space on a path's disk. Nil reads the real disk.
 	Free func(path string) (uint64, error)
 }
@@ -44,8 +46,13 @@ type Media interface {
 // New returns a transcoder, and clears whatever a crash left in d.Dir.
 // Download conversions in d.Downloads are kept across restarts.
 func New(d Deps, opt Options) (*Transcoder, error) {
+	keys := opt.Keys
+	if keys == nil {
+		keys = containerIndex{}
+	}
 	t := &Transcoder{
 		deps: d,
+		keys: keys,
 		st:   newStorage(d.Dir, opt.Free),
 		dl:   newStorage(d.Downloads, opt.Free),
 	}
@@ -56,7 +63,7 @@ func New(d Deps, opt Options) (*Transcoder, error) {
 }
 
 // Open plans a stream's playlist and starts its job at the segment
-// containing start, which is a position on the parts' joined timeline.
+// containing start.
 // When the spec encodes video, Open waits for the job's first segment. An
 // accelerator that is busy or fails at the start is then reported here as
 // ErrAcceleratorFailed, and the playback package can open the stream again
@@ -76,12 +83,12 @@ func (t *Transcoder) Open(ctx context.Context, s Spec, start time.Duration) (*St
 	}
 	ss := &Stream{
 		t: t, spec: s, plan: plan, dir: dir, playlists: renderPlaylists(s, plan),
-		changed: make(chan struct{}), done: make([]bool, len(plan)), initDone: make([]bool, len(s.Parts)),
+		changed: make(chan struct{}), done: make([]bool, len(plan)),
 	}
 	ss.fileCues = make([][]media.Cue, len(s.Text))
 	for k, t := range s.Text {
 		if t.Path != "" {
-			ss.fileCues[k] = fileCues(t, s.Parts[0].Start)
+			ss.fileCues[k] = fileCues(t, s.File.Start)
 		}
 	}
 	ss.mu.Lock()
@@ -134,9 +141,7 @@ type FileRef struct {
 
 // Spec is what a stream's job makes. The playback package chooses it.
 type Spec struct {
-	// Parts are the version's files in order, played as one timeline.
-	// Every part has the same tracks as the first.
-	Parts      []FileRef
+	File       FileRef
 	VideoTrack int
 	Source     media.Track          // the video track as probed; required to encode video
 	Video      media.VideoRendition // Codec is media.Copy for a remux or an audio-only transcode
@@ -191,30 +196,18 @@ func (s Spec) encoded() bool { return s.Video.Codec != media.Copy }
 // accelerated reports whether the spec encodes video on an accelerator.
 func (s Spec) accelerated() bool { return s.encoded() && s.Accelerator != "" }
 
-// planSpec lays out a spec's playlist, one part after another. Encoded
-// video is cut on the fixed grid, and copied video at the source's
-// keyframes.
+// planSpec lays out a spec's playlist. Encoded video is cut on the fixed
+// grid, and copied video at the source's keyframes.
 func planSpec(s Spec) ([]span, error) {
-	if len(s.Parts) == 0 {
-		return nil, fmt.Errorf("%w: no parts", ErrUnsupported)
+	if s.File.Path == "" {
+		return nil, fmt.Errorf("%w: no file", ErrUnsupported)
 	}
-	var plan []span
-	var at time.Duration
-	for p, f := range s.Parts {
-		var spans []span
-		switch {
-		case s.encoded():
-			spans = planGrid(f.Duration)
-		case len(f.Keyframes) == 0:
-			return nil, fmt.Errorf("%w: part %d has no keyframes to remux at", ErrUnsupported, p)
-		default:
-			spans = planKeyframes(f.Duration, f.Keyframes)
-		}
-		for _, sp := range spans {
-			sp.Part, sp.At = p, at+sp.Start
-			plan = append(plan, sp)
-		}
-		at += f.Duration
+	switch {
+	case s.encoded():
+		return planGrid(s.File.Duration), nil
+	case len(s.File.Keyframes) == 0:
+		return nil, fmt.Errorf("%w: no keyframes to remux at", ErrUnsupported)
+	default:
+		return planKeyframes(s.File.Duration, s.File.Keyframes), nil
 	}
-	return plan, nil
 }

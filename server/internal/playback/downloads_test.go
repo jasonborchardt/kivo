@@ -556,7 +556,9 @@ func (a *asks) list() []string {
 // free.
 func mustTranscoder(t *testing.T, m transcode.Media, free uint64) *transcode.Transcoder {
 	t.Helper()
-	tc, err := transcode.New(transcode.Deps{Media: m, Keys: every2s{}, Dir: t.TempDir(), Downloads: t.TempDir()}, freeSpace(free))
+	opt := freeSpace(free)
+	opt.Keys = every2s{}
+	tc, err := transcode.New(transcode.Deps{Media: m, Dir: t.TempDir(), Downloads: t.TempDir()}, opt)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -658,81 +660,6 @@ func TestADownloadOfUnextractableSubtitlesDoesntWait(t *testing.T) {
 	}
 }
 
-// A download that uses a downloaded subtitle moves to the new subtitle
-// when another one replaces it.
-func TestADownloadMovesToTheSubtitleThatReplacedItsOwn(t *testing.T) {
-	f := newFixture(t, 0)
-	f.downloads()
-	m := f.b.Movie(f.folder, "Heat", 1995)
-	f.probeWith(m.File, "mp4", 2*time.Hour, 1_000_000,
-		media.Track{Index: 0, Kind: media.Video, Codec: "h264", Profile: "High", Width: 1920, Height: 1080, BitDepth: 8},
-		media.Track{Index: 1, Kind: media.Audio, Codec: "aac", Channels: 2, Default: true},
-	)
-	add := func(rel string) (got id.ID) {
-		f.b.Write(func(ctx context.Context, tx *store.Tx) error {
-			var err error
-			if got, err = f.b.Catalog.AddDownloadedSubtitle(ctx, tx, m.File, catalog.SubtitleFile{RelPath: rel, Format: "srt", Language: "en"}); err != nil {
-				return err
-			}
-			_, err = f.b.Catalog.DropReplacedSubtitles(ctx, tx, m.File, got)
-			return err
-		})
-		return got
-	}
-	old := add("x/en.1.srt")
-	d, err := f.dl.Request(ctx, f.p, f.v, DownloadRequest{Work: m.Work, SubtitleTrack: &old, Caps: iPhone})
-	if err != nil || selectedOf(d.Decision, media.Subtitle) != old {
-		t.Fatalf("the download %+v %v", d, err)
-	}
-	replacement := add("x/en.2.srt")
-	f.b.Write(func(ctx context.Context, tx *store.Tx) error {
-		return f.dl.SubtitlesReplaced(ctx, tx, []id.ID{old}, replacement)
-	})
-	d, err = f.dl.Status(ctx, f.p, d.ID)
-	if err != nil || selectedOf(d.Decision, media.Subtitle) != replacement || !slices.ContainsFunc(d.ExternalSubtitles, func(s ExternalSubtitle) bool { return s.Track == replacement }) {
-		t.Fatalf("after the replacement %+v %v", d, err)
-	}
-}
-
-// A subtitle replaced while its download converts is the one the download
-// names once it's ready.
-func TestADownloadConvertingMovesToTheSubtitleThatReplacedItsOwn(t *testing.T) {
-	f := newFixture(t, 0)
-	f.media.hold = make(chan struct{})
-	f.downloads()
-	m := f.movie("Heat", "mkv", 1)
-	add := func(rel string) (got id.ID) {
-		f.b.Write(func(ctx context.Context, tx *store.Tx) error {
-			var err error
-			if got, err = f.b.Catalog.AddDownloadedSubtitle(ctx, tx, m.File, catalog.SubtitleFile{RelPath: rel, Format: "srt", Language: "en"}); err != nil {
-				return err
-			}
-			_, err = f.b.Catalog.DropReplacedSubtitles(ctx, tx, m.File, got)
-			return err
-		})
-		return got
-	}
-	old := add("x/en.1.srt")
-	d, err := f.dl.Request(ctx, f.p, f.v, DownloadRequest{Work: m.Work, SubtitleTrack: &old, Caps: iPhone})
-	if err != nil || d.Decision.Delivery != DeliverConversion || selectedOf(d.Decision, media.Subtitle) != old {
-		t.Fatalf("the download %+v %v", d, err)
-	}
-	for deadline := time.Now().Add(5 * time.Second); len(f.converts()) == 0; time.Sleep(time.Millisecond) {
-		if time.Now().After(deadline) {
-			t.Fatal("the conversion never began")
-		}
-	}
-	replacement := add("x/en.2.srt")
-	f.b.Write(func(ctx context.Context, tx *store.Tx) error {
-		return f.dl.SubtitlesReplaced(ctx, tx, []id.ID{old}, replacement)
-	})
-	close(f.media.hold)
-	d = f.await(d.ID, DownloadReady)
-	if selectedOf(d.Decision, media.Subtitle) != replacement || !slices.ContainsFunc(d.ExternalSubtitles, func(s ExternalSubtitle) bool { return s.Track == replacement }) {
-		t.Fatalf("ready after the replacement: subtitle %v, want %v; files %+v", selectedOf(d.Decision, media.Subtitle), replacement, d.ExternalSubtitles)
-	}
-}
-
 func TestAskingForTheSameDownloadAtOnceKeepsOne(t *testing.T) {
 	f := newFixture(t, 0)
 	f.downloads()
@@ -793,15 +720,6 @@ func TestDownloadRefusals(t *testing.T) {
 	d, err := f.dl.Request(ctx, f.p, f.v, DownloadRequest{Work: book, Caps: alike([]string{"flac"}, false, nil, []AudioEntry{{Codec: "flac", MaxChannels: 2}}), Quality: "standard"})
 	if err != nil || d.Decision.Delivery != DeliverFile || d.State != DownloadReady || d.Quality != "original" {
 		t.Fatalf("a book the device plays is its original: %+v %v", d, err)
-	}
-
-	f.exec("UPDATE user SET downloads_allowed = 0")
-	_, err = f.download(f.movie("Heat", "mp4", 1).Work, "")
-	if !errors.As(err, &refused) || refused.Reason != RefuseDownloadsNotAllowed {
-		t.Fatalf("a user without downloads: %v", err)
-	}
-	if _, err := f.dl.File(ctx, f.viewer(), d.ID, 0); !errors.Is(err, ErrNotFound) {
-		t.Fatalf("a download's file once downloads are off: %v", err)
 	}
 }
 
@@ -897,8 +815,6 @@ func TestAvailability(t *testing.T) {
 	if err := f.users.Update(ctx, id.ID{}, f.p.User, users.Change{Grants: &users.Grants{All: true}}); err != nil {
 		t.Fatal(err)
 	}
-	f.exec("UPDATE user SET downloads_allowed = 0")
-	check(f.viewer(), false, false, false)
 }
 
 // selectedOf is the track of a kind a decision selected, or the zero ID.

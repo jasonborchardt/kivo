@@ -719,8 +719,8 @@ func TestRunNowOnAFuncTask(t *testing.T) {
 		}
 		synctest.Wait()
 		s := h.status("prune-previews")
-		if !s.Running || s.Done != 1 || s.Total != 4 || len(h.r.Items("prune-previews")) != 0 || h.r.Busy()["prune-previews"] != 1 {
-			t.Fatalf("in flight: %+v, busy %v, want running at 1 of 4 with no items", s, h.r.Busy())
+		if !s.Running || s.Done != 1 || s.Total != 4 || len(h.r.Items("prune-previews")) != 0 {
+			t.Fatalf("in flight: %+v, want running at 1 of 4 with no items", s)
 		}
 		sleep(time.Hour)
 		h.stop()
@@ -908,8 +908,6 @@ func TestAddPanics(t *testing.T) {
 		{Task{Name: "no-do", Work: noDo}, "tasks: Items needs Pending and Do: no-do"},
 		{Task{Name: "on-demand", Schedule: OnDemand, Work: run}, "tasks: a Func needs a schedule: on-demand"},
 		{Task{Name: "added", Schedule: Nightly, Work: run}, "tasks: task added twice: added"},
-		{Task{Name: "func-step", Schedule: Nightly, Work: run, StepOf: StepOf{Task: "added", Step: "s"}}, "tasks: a step needs Items, another task and a step name: func-step"},
-		{Task{Name: "unnamed-step", Work: work, StepOf: StepOf{Task: "added"}}, "tasks: a step needs Items, another task and a step name: unnamed-step"},
 	} {
 		h := newHarness(t)
 		r := New(h.db, h.settings, events.NewBus(), Options{})

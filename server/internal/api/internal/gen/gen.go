@@ -23,10 +23,9 @@ import (
 
 // Defines values for AcceleratorBackend.
 const (
-	AcceleratorBackendNvenc        AcceleratorBackend = "nvenc"
-	AcceleratorBackendQsv          AcceleratorBackend = "qsv"
-	AcceleratorBackendVaapi        AcceleratorBackend = "vaapi"
-	AcceleratorBackendVideotoolbox AcceleratorBackend = "videotoolbox"
+	AcceleratorBackendNvenc AcceleratorBackend = "nvenc"
+	AcceleratorBackendQsv   AcceleratorBackend = "qsv"
+	AcceleratorBackendVaapi AcceleratorBackend = "vaapi"
 )
 
 // Valid indicates whether the value is a known member of the AcceleratorBackend enum.
@@ -37,8 +36,6 @@ func (e AcceleratorBackend) Valid() bool {
 	case AcceleratorBackendQsv:
 		return true
 	case AcceleratorBackendVaapi:
-		return true
-	case AcceleratorBackendVideotoolbox:
 		return true
 	default:
 		return false
@@ -479,7 +476,6 @@ func (e EventMessageType) Valid() bool {
 
 // Defines values for ExternalProvider.
 const (
-	ExternalProviderAnidb   ExternalProvider = "anidb"
 	ExternalProviderAudible ExternalProvider = "audible"
 	ExternalProviderImdb    ExternalProvider = "imdb"
 	ExternalProviderTmdb    ExternalProvider = "tmdb"
@@ -489,8 +485,6 @@ const (
 // Valid indicates whether the value is a known member of the ExternalProvider enum.
 func (e ExternalProvider) Valid() bool {
 	switch e {
-	case ExternalProviderAnidb:
-		return true
 	case ExternalProviderAudible:
 		return true
 	case ExternalProviderImdb:
@@ -1157,7 +1151,6 @@ func (e RefreshDays) Valid() bool {
 
 // Defines values for RefusalReason.
 const (
-	RefusalReasonDownloadsNotAllowed  RefusalReason = "downloadsNotAllowed"
 	RefusalReasonFileUnplayable       RefusalReason = "fileUnplayable"
 	RefusalReasonKeyframeIndexMissing RefusalReason = "keyframeIndexMissing"
 	RefusalReasonNoTracks             RefusalReason = "noTracks"
@@ -1173,8 +1166,6 @@ const (
 // Valid indicates whether the value is a known member of the RefusalReason enum.
 func (e RefusalReason) Valid() bool {
 	switch e {
-	case RefusalReasonDownloadsNotAllowed:
-		return true
 	case RefusalReasonFileUnplayable:
 		return true
 	case RefusalReasonKeyframeIndexMissing:
@@ -1824,7 +1815,7 @@ type Accelerator struct {
 	ID string `json:"id"`
 
 	// Name For people, such as `Intel Quick Sync (QSV)`, `Intel VA-API`,
-	// `AMD VA-API`, `NVIDIA NVENC`, `Apple VideoToolbox`, or for one
+	// `AMD VA-API`, `NVIDIA NVENC`, or for one
 	// that can't be used the GPU itself.
 	Name string `json:"name"`
 
@@ -2067,18 +2058,13 @@ type Artwork struct {
 	// Height The original's height in pixels, when known.
 	Height *int `json:"height,omitempty"`
 
-	// ID A UUIDv7.
-	ID ID `json:"id"`
-
-	// Image Fetch with `GET /api/v1/images/{id}?width=…`.
-	Image ImageRef `json:"image"`
+	// Image Present on the work's current (`selected`) artwork; served through `GET /api/v1/images/{id}`.
+	Image *ImageRef `json:"image,omitempty"`
 
 	// Language The text's language (ISO 639-1); absent for textless or unknown.
 	Language *string `json:"language,omitempty"`
 
-	// PreviewURL For a provider's image not yet chosen, the provider's URL of a
-	// small copy, for the client to show. The image route has no
-	// preview of it.
+	// PreviewURL For a provider's image not yet chosen, the provider's URL of a small copy, for the client to show.
 	PreviewURL *string `json:"previewUrl,omitempty"`
 
 	// Provider For `provider`, which one.
@@ -2092,6 +2078,9 @@ type Artwork struct {
 	// Type An image's role.
 	Type ArtworkType `json:"type"`
 
+	// URL For a provider's image not yet chosen, the URL to pass to `selectWorkArtwork`.
+	URL *string `json:"url,omitempty"`
+
 	// Width The original's width in pixels, when known.
 	Width *int `json:"width,omitempty"`
 }
@@ -2103,6 +2092,15 @@ type ArtworkList struct {
 
 // ArtworkProvider The provider an image comes from.
 type ArtworkProvider string
+
+// ArtworkSelect defines model for ArtworkSelect.
+type ArtworkSelect struct {
+	// Type An image's role.
+	Type ArtworkType `json:"type"`
+
+	// URL A provider image URL from `listWorkArtwork`.
+	URL string `json:"url"`
+}
 
 // ArtworkSource Where an image comes from: a metadata provider, the media's folder, or
 // an admin's upload.
@@ -4106,8 +4104,8 @@ type Problem struct {
 
 	// Reason For `transcodeBusy` and `notPlayable`, why. For `transcodeBusy`:
 	// `transcodeLimit` or `storageFull`. For `notPlayable`: `noTracks`,
-	// `fileUnplayable`, `subtitleUnplayable`, `transcodeFailed`,
-	// `keyframeIndexMissing` or `downloadsNotAllowed`.
+	// `fileUnplayable`, `subtitleUnplayable`, `transcodeFailed`
+	// or `keyframeIndexMissing`.
 	Reason *RefusalReason `json:"reason,omitempty"`
 
 	// RequestID The request ID, also in the `X-Request-Id` header and the server log.
@@ -4179,7 +4177,7 @@ type RefreshDays int
 // play, `mismatch` says why; `subtitleUnplayable` the chosen subtitle is
 // an image file that can be neither drawn nor burned in;
 // `keyframeIndexMissing`; `transcodeFailed`; `transcodeLimit` and
-// `storageFull` (try again later); `downloadsNotAllowed`; and for a
+// `storageFull` (try again later); and for a
 // download's preparation, `sourceUnreadable` (the file couldn't be
 // read, after trying again), `subtitlesUnavailable` (its chosen
 // subtitle couldn't be prepared). The server never gives
@@ -5298,7 +5296,7 @@ type WorkList struct {
 	ID ID `json:"id"`
 
 	// Items The list's first works the user sees, up to 20, in the list's
-	// order, as a Home row has them. Set by `listLists` with `counts`.
+	// order, as a Home row has them. Set by `listLists` with `previews`.
 	Items *[]WorkSummary `json:"items,omitempty"`
 
 	// Kind What a list is. `manual` is works the user added; `smart` is the works rules select. Skip kinds you don't know.
@@ -5312,10 +5310,10 @@ type WorkList struct {
 	// Sort The order a manual list's works are in, wherever they are listed. A smart list has none.
 	Sort *ListSort `json:"sort,omitempty"`
 
-	// WorkCount Works in the list the user sees. A smart list's is 0 except in
-	// `listLists` with `counts`; the first page of its works has the
+	// WorkCount Works in the list the user sees. Omitted for a smart list except in
+	// `listLists` with `previews`; the first page of its works has the
 	// count as `total`.
-	WorkCount int `json:"workCount"`
+	WorkCount *int `json:"workCount,omitempty"`
 }
 
 // WorkListList defines model for WorkListList.
@@ -5671,8 +5669,8 @@ type ListLibraryCollectionsParams struct {
 
 // ListListsParams defines parameters for ListLists.
 type ListListsParams struct {
-	// Counts Count each smart list by running its rules, and fill each list's `items`; without it a smart list's `workCount` is 0.
-	Counts *bool `form:"counts,omitempty" json:"counts,omitempty"`
+	// Previews Fill each list's `items` and count each smart list by running its rules; without it a smart list's `workCount` is omitted.
+	Previews *bool `form:"previews,omitempty" json:"previews,omitempty"`
 }
 
 // ListListWorksParams defines parameters for ListListWorks.
@@ -5901,6 +5899,9 @@ type UpdateWorkJSONRequestBody = WorkUpdate
 
 // UploadWorkArtworkMultipartRequestBody defines body for UploadWorkArtwork for multipart/form-data ContentType.
 type UploadWorkArtworkMultipartRequestBody = ArtworkUpload
+
+// SelectWorkArtworkJSONRequestBody defines body for SelectWorkArtwork for application/json ContentType.
+type SelectWorkArtworkJSONRequestBody = ArtworkSelect
 
 // MatchWorkJSONRequestBody defines body for MatchWork for application/json ContentType.
 type MatchWorkJSONRequestBody = FixMatchRequest
@@ -6272,9 +6273,6 @@ type ServerInterface interface {
 	// GetLogFile Download log file
 	// (GET /api/v1/logs/file)
 	GetLogFile(w http.ResponseWriter, r *http.Request)
-	// GetMetrics Get metrics
-	// (GET /api/v1/metrics)
-	GetMetrics(w http.ResponseWriter, r *http.Request)
 	// GetPerson Get person
 	// (GET /api/v1/people/{id})
 	GetPerson(w http.ResponseWriter, r *http.Request, id ID)
@@ -6405,8 +6403,8 @@ type ServerInterface interface {
 	// (POST /api/v1/works/{id}/artwork)
 	UploadWorkArtwork(w http.ResponseWriter, r *http.Request, id ID)
 	// SelectWorkArtwork Select artwork
-	// (POST /api/v1/works/{id}/artwork/{artworkId}/select)
-	SelectWorkArtwork(w http.ResponseWriter, r *http.Request, id ID, artworkID ID)
+	// (POST /api/v1/works/{id}/artwork/select)
+	SelectWorkArtwork(w http.ResponseWriter, r *http.Request, id ID)
 	// ListWorkChildren List seasons or episodes
 	// (GET /api/v1/works/{id}/children)
 	ListWorkChildren(w http.ResponseWriter, r *http.Request, id ID)
@@ -7785,15 +7783,15 @@ func (siw *ServerInterfaceWrapper) ListLists(w http.ResponseWriter, r *http.Requ
 	// Parameter object where we will unmarshal all parameters from the context
 	var params ListListsParams
 
-	// ------------- Optional query parameter "counts" -------------
+	// ------------- Optional query parameter "previews" -------------
 
-	err = runtime.BindQueryParameterWithOptions("form", true, false, "counts", r.URL.Query(), &params.Counts, runtime.BindQueryParameterOptions{Type: "boolean", Format: ""})
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "previews", r.URL.Query(), &params.Previews, runtime.BindQueryParameterOptions{Type: "boolean", Format: ""})
 	if err != nil {
 		var requiredError *runtime.RequiredParameterError
 		if errors.As(err, &requiredError) {
-			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "counts"})
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "previews"})
 		} else {
-			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "counts", Err: err})
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "previews", Err: err})
 		}
 		return
 	}
@@ -8146,20 +8144,6 @@ func (siw *ServerInterfaceWrapper) GetLogFile(w http.ResponseWriter, r *http.Req
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.GetLogFile(w, r)
-	}))
-
-	for _, middleware := range siw.HandlerMiddlewares {
-		handler = middleware(handler)
-	}
-
-	handler.ServeHTTP(w, r)
-}
-
-// GetMetrics operation middleware
-func (siw *ServerInterfaceWrapper) GetMetrics(w http.ResponseWriter, r *http.Request) {
-
-	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.GetMetrics(w, r)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -9250,17 +9234,8 @@ func (siw *ServerInterfaceWrapper) SelectWorkArtwork(w http.ResponseWriter, r *h
 		return
 	}
 
-	// ------------- Path parameter "artworkId" -------------
-	var artworkID ID
-
-	err = runtime.BindStyledParameterWithOptions("simple", "artworkId", r.PathValue("artworkId"), &artworkID, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
-	if err != nil {
-		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "artworkId", Err: err})
-		return
-	}
-
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.SelectWorkArtwork(w, r, id, artworkID)
+		siw.Handler.SelectWorkArtwork(w, r, id)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -9772,7 +9747,7 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/works/{id}/refresh-metadata", wrapper.RefreshWorkMetadata)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/works/{id}/artwork", wrapper.ListWorkArtwork)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/works/{id}/artwork", wrapper.UploadWorkArtwork)
-	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/works/{id}/artwork/{artworkId}/select", wrapper.SelectWorkArtwork)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/works/{id}/artwork/select", wrapper.SelectWorkArtwork)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/collections/{id}", wrapper.GetCollection)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/people/{id}", wrapper.GetPerson)
 	m.HandleFunc(http.MethodPatch+" "+options.BaseURL+"/api/v1/people/{id}", wrapper.UpdatePerson)
@@ -9806,7 +9781,6 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/v1/downloads/{id}", wrapper.DeleteDownload)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/downloads/{id}", wrapper.GetDownload)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/downloads/{id}/retry", wrapper.RetryDownload)
-	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/metrics", wrapper.GetMetrics)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/logs", wrapper.ListLogs)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/logs/file", wrapper.GetLogFile)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/client-errors", wrapper.ReportClientError)
@@ -14958,73 +14932,6 @@ func (response GetLogFiledefaultApplicationProblemPlusJSONResponse) VisitGetLogF
 	return err
 }
 
-type GetMetricsRequestObject struct {
-}
-
-type GetMetricsResponseObject interface {
-	VisitGetMetricsResponse(w http.ResponseWriter) error
-}
-
-type GetMetrics200TextResponse string
-
-func (response GetMetrics200TextResponse) VisitGetMetricsResponse(w http.ResponseWriter) error {
-
-	w.Header().Set("Content-Type", "text/plain")
-	w.WriteHeader(200)
-
-	_, err := w.Write([]byte(fmt.Sprint(response)))
-	return err
-}
-
-type GetMetrics401ApplicationProblemPlusJSONResponse struct {
-	UnauthorizedApplicationProblemPlusJSONResponse
-}
-
-func (response GetMetrics401ApplicationProblemPlusJSONResponse) VisitGetMetricsResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := json.NewEncoder(&buf).Encode(response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(401)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type GetMetrics403ApplicationProblemPlusJSONResponse struct {
-	ForbiddenApplicationProblemPlusJSONResponse
-}
-
-func (response GetMetrics403ApplicationProblemPlusJSONResponse) VisitGetMetricsResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := json.NewEncoder(&buf).Encode(response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(403)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type GetMetricsdefaultApplicationProblemPlusJSONResponse struct {
-	Body       Problem
-	StatusCode int
-}
-
-func (response GetMetricsdefaultApplicationProblemPlusJSONResponse) VisitGetMetricsResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(response.StatusCode)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
 type GetPersonRequestObject struct {
 	ID ID `json:"id"`
 }
@@ -18732,8 +18639,8 @@ func (response UploadWorkArtworkdefaultApplicationProblemPlusJSONResponse) Visit
 }
 
 type SelectWorkArtworkRequestObject struct {
-	ID        ID `json:"id"`
-	ArtworkID ID `json:"artworkId"`
+	ID   ID `json:"id"`
+	Body *SelectWorkArtworkJSONRequestBody
 }
 
 type SelectWorkArtworkResponseObject interface {
@@ -19903,9 +19810,6 @@ type StrictServerInterface interface {
 	// GetLogFile Download log file
 	// (GET /api/v1/logs/file)
 	GetLogFile(ctx context.Context, request GetLogFileRequestObject) (GetLogFileResponseObject, error)
-	// GetMetrics Get metrics
-	// (GET /api/v1/metrics)
-	GetMetrics(ctx context.Context, request GetMetricsRequestObject) (GetMetricsResponseObject, error)
 	// GetPerson Get person
 	// (GET /api/v1/people/{id})
 	GetPerson(ctx context.Context, request GetPersonRequestObject) (GetPersonResponseObject, error)
@@ -20036,7 +19940,7 @@ type StrictServerInterface interface {
 	// (POST /api/v1/works/{id}/artwork)
 	UploadWorkArtwork(ctx context.Context, request UploadWorkArtworkRequestObject) (UploadWorkArtworkResponseObject, error)
 	// SelectWorkArtwork Select artwork
-	// (POST /api/v1/works/{id}/artwork/{artworkId}/select)
+	// (POST /api/v1/works/{id}/artwork/select)
 	SelectWorkArtwork(ctx context.Context, request SelectWorkArtworkRequestObject) (SelectWorkArtworkResponseObject, error)
 	// ListWorkChildren List seasons or episodes
 	// (GET /api/v1/works/{id}/children)
@@ -21828,30 +21732,6 @@ func (sh *strictHandler) GetLogFile(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// GetMetrics operation middleware
-func (sh *strictHandler) GetMetrics(w http.ResponseWriter, r *http.Request) {
-	var request GetMetricsRequestObject
-
-	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
-		return sh.ssi.GetMetrics(ctx, request.(GetMetricsRequestObject))
-	}
-	for _, middleware := range sh.middlewares {
-		handler = middleware(handler, "GetMetrics")
-	}
-
-	response, err := handler(r.Context(), w, r, request)
-
-	if err != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, err)
-	} else if validResponse, ok := response.(GetMetricsResponseObject); ok {
-		if err := validResponse.VisitGetMetricsResponse(w); err != nil {
-			sh.options.ResponseErrorHandlerFunc(w, r, err)
-		}
-	} else if response != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
-	}
-}
-
 // GetPerson operation middleware
 func (sh *strictHandler) GetPerson(w http.ResponseWriter, r *http.Request, id ID) {
 	var request GetPersonRequestObject
@@ -23075,11 +22955,17 @@ func (sh *strictHandler) UploadWorkArtwork(w http.ResponseWriter, r *http.Reques
 }
 
 // SelectWorkArtwork operation middleware
-func (sh *strictHandler) SelectWorkArtwork(w http.ResponseWriter, r *http.Request, id ID, artworkID ID) {
+func (sh *strictHandler) SelectWorkArtwork(w http.ResponseWriter, r *http.Request, id ID) {
 	var request SelectWorkArtworkRequestObject
 
 	request.ID = id
-	request.ArtworkID = artworkID
+
+	var body SelectWorkArtworkJSONRequestBody
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
 
 	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
 		return sh.ssi.SelectWorkArtwork(ctx, request.(SelectWorkArtworkRequestObject))

@@ -24,7 +24,6 @@ import (
 
 	"github.com/mmcdole/kivo/internal/api/internal/gen"
 	"github.com/mmcdole/kivo/internal/catalog"
-	"github.com/mmcdole/kivo/internal/health"
 	"github.com/mmcdole/kivo/internal/id"
 	"github.com/mmcdole/kivo/internal/identify"
 	"github.com/mmcdole/kivo/internal/query"
@@ -523,14 +522,12 @@ func TestBrowseAndDetail(t *testing.T) {
 	if _, has := movie["trailerUrl"]; has {
 		t.Errorf("detail's movie still has a trailer link: %v", movie)
 	}
-	for _, sort := range []string{"rating", "myRating"} {
-		page := decode[list](t, grid(map[string]any{"sort": sortBy(sort)}))
-		if len(page.Items) != 2 {
-			t.Fatalf("sort=%s: %+v", sort, page)
-		}
-		if sort == "rating" && (page.Items[0]["communityRating"] != 7.5 || page.Items[0]["communityVotes"] != float64(900)) {
-			t.Errorf("sort=rating: first %v", page.Items[0])
-		}
+	page = decode[list](t, grid(map[string]any{"sort": sortBy("rating")}))
+	if len(page.Items) != 2 {
+		t.Fatalf("sort=rating: %+v", page)
+	}
+	if page.Items[0]["communityRating"] != 7.5 || page.Items[0]["communityVotes"] != float64(900) {
+		t.Errorf("sort=rating: first %v", page.Items[0])
 	}
 	for name, with := range map[string]map[string]any{"sort": {"sort": sortBy("popularity")}, "unmatched": {"unmatched": "identifying"}} {
 		if w := grid(with); w.Code != http.StatusBadRequest {
@@ -800,20 +797,22 @@ func TestArtwork(t *testing.T) {
 	if art["type"] != "poster" || art["source"] != "upload" || art["selected"] != true || art["width"] != float64(400) {
 		t.Errorf("uploaded %v", art)
 	}
+	artImg, _ := art["image"].(map[string]any)
+	artID, _ := artImg["id"].(string)
+	if artID == "" {
+		t.Fatalf("uploaded artwork has no image.id: %v", art)
+	}
 	listed := e.do("GET", path+"?type=poster", e.adminToken, nil)
 	noURLs(listed)
-	if got := decode[list](t, listed); len(got.Items) != 1 || got.Items[0]["id"] != art["id"] {
+	if got := decode[list](t, listed); len(got.Items) != 1 || got.Items[0]["image"].(map[string]any)["id"] != artID {
 		t.Errorf("listed after upload %+v", got)
 	}
 	detail := decode[map[string]any](t, e.do("GET", "/api/v1/works/"+e.heat.Work.String(), e.adminToken, nil))
-	if poster, _ := detail["images"].(map[string]any)["poster"].(map[string]any); poster["id"] != art["id"] {
+	if poster, _ := detail["images"].(map[string]any)["poster"].(map[string]any); poster["id"] != artID {
 		t.Errorf("the work's poster %v, want the upload", detail["images"])
 	}
-	if w := e.do("GET", "/api/v1/images/"+art["id"].(string)+"?width=240", e.adminToken, nil); w.Code != http.StatusOK {
+	if w := e.do("GET", "/api/v1/images/"+artID+"?width=240", e.adminToken, nil); w.Code != http.StatusOK {
 		t.Errorf("serving the upload: %d", w.Code)
-	}
-	if w := e.do("POST", path+"/"+art["id"].(string)+"/select", e.adminToken, nil); w.Code != http.StatusOK {
-		t.Errorf("selecting the current poster: %d %s", w.Code, w.Body.String())
 	}
 
 	for name, c := range map[string]struct {
@@ -836,8 +835,11 @@ func TestArtwork(t *testing.T) {
 	if w := e.do("GET", path+"?type=still", e.adminToken, nil); w.Code != http.StatusBadRequest {
 		t.Errorf("a movie's stills: %d", w.Code)
 	}
-	if w := e.do("POST", path+"/"+id.New().String()+"/select", e.adminToken, nil); w.Code != http.StatusNotFound {
-		t.Errorf("selecting an unknown image: %d", w.Code)
+	if w := e.do("POST", path+"/select", e.adminToken, map[string]any{"type": "poster", "url": "https://evil.example/x.jpg"}); w.Code != http.StatusBadRequest {
+		t.Errorf("selecting a non-provider URL: %d %s", w.Code, w.Body.String())
+	}
+	if w := e.do("POST", "/api/v1/works/"+id.New().String()+"/artwork/select", e.adminToken, map[string]any{"type": "poster", "url": "https://image.tmdb.org/t/p/original/missing.jpg"}); w.Code != http.StatusNotFound {
+		t.Errorf("selecting on an unknown work: %d %s", w.Code, w.Body.String())
 	}
 	if w := e.do("GET", path, e.nobodyToken, nil); w.Code != http.StatusForbidden {
 		t.Errorf("a viewer listing artwork: %d", w.Code)
@@ -889,16 +891,6 @@ func TestFiles(t *testing.T) {
 	}
 	if gone := decode[list](t, e.do("GET", "/api/v1/files?status=gone", e.adminToken, nil)); len(gone.Items) != 0 {
 		t.Errorf("after deleting all missing: %+v", gone)
-	}
-}
-
-// The metrics count the open problems.
-func TestMetrics(t *testing.T) {
-	e := newEnv(t, serving{})
-	e.reported.problems = []health.Problem{{Component: "scan", Code: "folderUnreachable", Message: "library /mnt/tv unreachable", RaisedAt: time.Now().Add(-time.Hour), Severity: health.Error}}
-	w := e.do("GET", "/api/v1/metrics", e.adminToken, nil)
-	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), "kivo_problems 1\n") {
-		t.Errorf("metrics: %d %s", w.Code, w.Body.String())
 	}
 }
 
@@ -980,9 +972,6 @@ func TestLibraryScanStatusAndStop(t *testing.T) {
 	if p, _ := scans["progress"].(map[string]any); scans["running"] != true || scans["stoppable"] != true || p["step"] != "walk" {
 		t.Errorf("scans while one walks %v", scans)
 	}
-	if w := e.do("GET", "/api/v1/metrics", e.adminToken, nil); !strings.Contains(w.Body.String(), `kivo_task_items{task="scan-libraries"} 1`+"\n") {
-		t.Errorf("metrics while a scan walks: %s", w.Body.String())
-	}
 
 	if w := e.do("POST", "/api/v1/libraries/"+e.lib.String()+"/stop-scan", e.adminToken, nil); w.Code != http.StatusNoContent {
 		t.Fatalf("stop: %d %s", w.Code, w.Body.String())
@@ -1032,67 +1021,6 @@ func TestLibraryScanStatusFromItsScan(t *testing.T) {
 	lib.Folders = append(lib.Folders, catalog.Folder{Reachable: false})
 	if a := libraryScanStatus(lib, nil, nil, now); a.State != "unreachable" {
 		t.Errorf("a folder unreachable: %+v", a)
-	}
-}
-
-// While the folders a library's scan asked to identify are left, the
-// library is scanning on the step identify, with the folders done out of
-// those asked for. Another library isn't, even with a folder being
-// identified that no scan asked for, as after a fix match. Stopping the
-// library's scan stops its matching and nothing else.
-func TestLibraryMatchingFromItsScan(t *testing.T) {
-	e := newEnv(t, serving{})
-	scanned, folder := e.b.Library(catalog.Videos)
-	e.b.File(folder, "Holiday/Beach.mkv")
-	e.b.File(folder, "Party/Cake.mkv")
-	fixed, other := e.b.Library(catalog.Videos)
-	fix := e.b.File(other, "Garden/Pond.mkv")
-	e.b.Write(func(ctx context.Context, tx *store.Tx) error {
-		_, err := tx.ExecContext(ctx, `UPDATE media_file SET probed = generation`)
-		return err
-	})
-	statuses := func() map[string]map[string]any {
-		t.Helper()
-		out := map[string]map[string]any{}
-		for _, l := range decode[list](t, e.do("GET", "/api/v1/libraries", e.adminToken, nil)).Items {
-			st, _ := l["scan"].(map[string]any)
-			out[l["id"].(string)] = st
-		}
-		return out
-	}
-	if s := statuses()[scanned.String()]; s["state"] != "idle" || s["progress"] != nil {
-		t.Errorf("with files waiting and nothing asked: %v", s)
-	}
-
-	// The runner isn't running, so what's asked for stays asked for.
-	lib, err := e.b.Catalog.Library(ctx, scanned)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := e.d.Identify.Scanned(ctx, lib); err != nil {
-		t.Fatal(err)
-	}
-	e.d.Tasks.Enqueue(identify.TaskIdentifyMedia, fix)
-	st := statuses()
-	if s := st[scanned.String()]; s["state"] != "scanning" {
-		t.Errorf("matching what its scan asked for: %v", s)
-	} else if p, _ := s["progress"].(map[string]any); p["step"] != "identify" || p["done"] != 0.0 || p["total"] != 2.0 {
-		t.Errorf("matching what its scan asked for: %v", p)
-	}
-	for _, lib := range []id.ID{fixed, e.lib} {
-		if s := st[lib.String()]; s["state"] != "idle" || s["progress"] != nil {
-			t.Errorf("library %v that no scan asked to identify: %v", lib, s)
-		}
-	}
-
-	if w := e.do("POST", "/api/v1/libraries/"+scanned.String()+"/stop-scan", e.adminToken, nil); w.Code != http.StatusNoContent {
-		t.Fatalf("stop: %d %s", w.Code, w.Body.String())
-	}
-	if s := statuses()[scanned.String()]; s["state"] != "idle" || s["progress"] != nil {
-		t.Errorf("after stopping its scan: %v", s)
-	}
-	if asked := e.d.Tasks.Asked(identify.TaskIdentifyMedia); !slices.Equal(asked, []id.ID{fix}) {
-		t.Errorf("asked to identify %v after stopping the scan, want the fix match's %v", asked, fix)
 	}
 }
 

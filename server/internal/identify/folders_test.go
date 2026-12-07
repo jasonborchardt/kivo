@@ -59,29 +59,18 @@ func TestFolders(t *testing.T) {
 			"Blade Runner (1982)/Blade Runner (1982) {edition-Director's Cut} 4K.mkv",
 			"Heat.1995.{edition-Extended}.mkv",
 		}},
-		{name: "parts", kind: catalog.Movies, files: []string{
-			"Kill Bill Vol 1 (2003)/Kill Bill Vol 1 (2003) cd1.avi",
-			"Kill Bill Vol 1 (2003)/Kill Bill Vol 1 (2003) cd2.avi",
-		}},
 		{name: "extras", kind: catalog.Movies, files: []string{
 			"Dune (2021)/Dune (2021).mkv",
 			"Dune (2021)/Trailers/Official Trailer.mkv",
 			"Dune (2021)/Dune (2021)-featurette.mkv",
 			"Dune (2021)/Behind The Scenes/Making Arrakis.mkv",
 		}},
-		{name: "disc rips", kind: catalog.Movies, files: []string{
-			"The Matrix (1999)/VIDEO_TS/VIDEO_TS.VOB@1000",
-			"The Matrix (1999)/VIDEO_TS/VTS_01_0.VOB@1000",
-			"The Matrix (1999)/VIDEO_TS/VTS_01_1.VOB@3000",
-			"The Matrix (1999)/VIDEO_TS/VTS_01_2.VOB@3000",
-			"The Matrix (1999)/VIDEO_TS/VTS_02_1.VOB@2000",
-			"Heat (1995)/BDMV/STREAM/00000.m2ts@5000",
-			"Heat (1995)/BDMV/STREAM/00001.m2ts@90000",
-		}},
 		{name: "ignored and hashed", kind: catalog.Movies, files: []string{
 			"Heat (1995)/Heat (1995).mkv",
 			"Heat (1995)/heat-sample.mkv",
 			"Heat (1995)/Sample/heat.mkv",
+			"The Matrix (1999)/VIDEO_TS/VTS_01_1.VOB@3000",
+			"Heat (1995)/BDMV/STREAM/00001.m2ts@90000",
 			"0123456789abcdef0123456789abcdef.mkv",
 			"Blade Runner (1982)/a1b2c3d4e5f60718293a4b5c6d7e8f90.mkv",
 		}},
@@ -89,8 +78,6 @@ func TestFolders(t *testing.T) {
 			"Arrakis {tmdb-438631}/Arrakis.mkv",
 			"Some Folder/Some Movie.mkv",
 			"Other Folder/Other.mkv",
-			"Ghibli/Gake [anidb-5975].mkv",
-			"Unknown {anidb-1}/Unknown.mkv",
 		}, nfos: map[string]string{
 			"Some Folder/Some Movie.nfo": `<movie><title>x</title><uniqueid type="imdb">tt1160419</uniqueid></movie>`,
 			"Other Folder/movie.nfo":     "https://www.themoviedb.org/movie/949-heat",
@@ -105,11 +92,9 @@ func TestFolders(t *testing.T) {
 			"The Expanse (2015)/Extras/Inside the Expanse.mkv",
 			"The Expanse (2015)/Season 01/Featurettes/Season One Recap.mkv",
 		}},
-		{name: "multi-episode and split", kind: catalog.Shows, files: []string{
+		{name: "multi-episode", kind: catalog.Shows, files: []string{
 			"Firefly/Season 1/Firefly - S01E01-E02.mkv",
 			"Firefly/Season 1/Firefly - S01E01.mkv",
-			"Firefly/Season 1/Firefly - S01E03a.mkv",
-			"Firefly/Season 1/Firefly - S01E03b.mkv",
 		}},
 		{name: "date episodes", kind: catalog.Shows, files: []string{
 			"The Daily Show/The Daily Show 2024-02-12.mkv",
@@ -125,9 +110,6 @@ func TestFolders(t *testing.T) {
 			"Serial Experiments Lain/Serial Experiments Lain 01 - Weird.mkv",
 			"Serial Experiments Lain/Serial Experiments Lain OP [v2].mkv",
 			"Serial Experiments Lain/Serial Experiments Lain ED.mkv",
-		}},
-		{name: "anime lists", kind: catalog.Shows, files: []string{
-			"Wan Pisu [anidb-69]/[Group] Wan Pisu - 005.mkv",
 		}},
 		{name: "show ids", kind: catalog.Shows, files: []string{
 			"Serenity Series {tvdb-78874}/S01E04.mkv",

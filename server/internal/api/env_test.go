@@ -32,7 +32,6 @@ import (
 	"github.com/mmcdole/kivo/internal/config"
 	"github.com/mmcdole/kivo/internal/discovery"
 	"github.com/mmcdole/kivo/internal/events"
-	"github.com/mmcdole/kivo/internal/health"
 	"github.com/mmcdole/kivo/internal/id"
 	"github.com/mmcdole/kivo/internal/identify"
 	"github.com/mmcdole/kivo/internal/markers"
@@ -148,9 +147,8 @@ type env struct {
 	series       id.ID
 	episode      catalogtest.Item
 	seededTitles []string
-	cache        string    // the cache folder
-	reported     *reported // problems a test reports, among the services'
-	asks         *asks     // what the services asked of the runner
+	cache        string // the cache folder
+	asks         *asks  // what the services asked of the runner
 	// openFolder, when set, opens a library folder for a scan instead of
 	// reading the disk.
 	openFolder func(path string) (fs.FS, func() error, error)
@@ -171,24 +169,12 @@ func (a *asks) Enqueue(task string, items ...id.ID) {
 	a.r.Enqueue(task, items...)
 }
 
-func (a *asks) EnqueueFor(owner id.ID, task string, items ...id.ID) {
-	a.mu.Lock()
-	a.by[task] = append(a.by[task], items...)
-	a.mu.Unlock()
-	a.r.EnqueueFor(owner, task, items...)
-}
-
 // of is what was asked of a task, in order.
 func (a *asks) of(task string) []id.ID {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	return append([]id.ID(nil), a.by[task]...)
 }
-
-// reported is a component whose problems a test sets.
-type reported struct{ problems []health.Problem }
-
-func (r *reported) Health(context.Context) []health.Problem { return r.problems }
 
 // makePreviews puts the seeded film's scrub previews, a single sheet,
 // where the previews package keeps them once made. It returns the folder
@@ -244,7 +230,7 @@ func newEnv(t *testing.T, o serving) *env {
 	e.d = Deps{
 		Catalog: e.b.Catalog, Users: users.New(db, bus), Query: query.New(db), Settings: settings,
 		Tasks: tasks.New(db, settings, events.NewBus(), tasks.Options{}), Events: bus,
-		Logs: health.NewLogs(1000, nil),
+		Logs: NewLogs(1000, nil),
 	}
 	e.asks = &asks{r: e.d.Tasks, by: map[string][]id.ID{}}
 	e.d.Activity = activity.New(db, events.NewBus())
@@ -253,12 +239,11 @@ func newEnv(t *testing.T, o serving) *env {
 	e.b.Catalog.OnPersonMerge(userstate.MovePersonInQueries)
 	e.d.Userstate = userstate.New(db, userstate.Deps{Catalog: e.b.Catalog, Settings: settings, Activity: e.d.Activity, Events: e.d.Events})
 	e.cache = t.TempDir()
-	e.d.Markers = markers.New(db, markers.Deps{Catalog: e.b.Catalog, Media: noMedia{}, Tasks: e.asks, Settings: e.d.Settings, CacheDir: e.cache})
+	e.d.Markers = markers.New(db, markers.Deps{Catalog: e.b.Catalog, Media: noMedia{}, Tasks: e.asks, CacheDir: e.cache})
 	pv := previews.New(db, previews.Deps{Catalog: e.b.Catalog, Media: noMedia{}, Tasks: e.asks, CacheDir: e.cache})
-	e.d.Subtitles = subtitles.New(db, subtitles.Deps{Catalog: e.b.Catalog, Users: e.d.Users, Userstate: e.d.Userstate, Settings: e.d.Settings, Media: noMedia{}, Tasks: e.asks, CacheDir: e.cache, SubtitleDir: t.TempDir()}, subtitles.Options{})
+	e.d.Subtitles = subtitles.New(db, subtitles.Deps{Catalog: e.b.Catalog, Users: e.d.Users, Userstate: e.d.Userstate, Settings: e.d.Settings, Media: noMedia{}, Tasks: e.asks, CacheDir: e.cache, SubtitleDir: t.TempDir()})
 	e.d.Identify = identify.New(db, identify.Deps{
 		Catalog: e.b.Catalog, Metadata: e.d.Metadata, Userstate: e.d.Userstate, Activity: e.d.Activity, Tasks: e.asks, Markers: e.d.Markers,
-		ScanStep: tasks.StepOf{Task: scan.TaskScanLibraries, Step: scan.StepIdentify},
 	})
 	e.d.Scan = scan.New(db, scan.Deps{
 		Catalog: e.b.Catalog, Tasks: e.asks, Prober: noMedia{}, Settings: settings, Identifier: e.d.Identify, Previews: pv, Subtitles: e.d.Subtitles,
@@ -270,7 +255,7 @@ func newEnv(t *testing.T, o serving) *env {
 			return catalog.OpenFolder(path)
 		},
 	})
-	tc, err := transcode.New(transcode.Deps{Media: noMedia{}, Keys: noMedia{}, Dir: t.TempDir(), Downloads: t.TempDir()}, transcode.Options{})
+	tc, err := transcode.New(transcode.Deps{Media: noMedia{}, Dir: t.TempDir(), Downloads: t.TempDir()}, transcode.Options{Keys: noMedia{}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -287,8 +272,6 @@ func newEnv(t *testing.T, o serving) *env {
 	}
 	e.d.Version, e.d.BasePath, e.d.Release = o.Version, o.BasePath, newer(o.Newer)
 	e.d.Discovery = discovery.New(discovery.Deps{Settings: settings, Version: o.Version, Listen: []string{":8484", "127.0.0.1:9000"}, BasePath: o.BasePath})
-	e.reported = &reported{}
-	e.d.Problems = health.NewRegistry([]health.Reporter{e.d.Scan, e.d.Playback, e.reported}, health.RegistryOptions{})
 
 	iss, err := e.d.Auth.Setup(ctx, auth.SignInRequest{Username: "admin", Password: adminPassword, Kind: auth.SessionApp, Name: "Test"})
 	if err != nil {

@@ -12,7 +12,7 @@ info:
 
     1. **Paths.** Everything is under `/api/v1`, except `/healthz`. Segments are
        lowercase plural nouns, kebab-case when multiword (`/play-events`).
-       An ID in a path is `{id}`, or `{artworkId}` and similar when nested.
+       An ID in a path is `{id}`, or `{trackId}` and similar when nested.
        Actions on a resource are `POST /{resource}/{id}/{action}`, and
        actions on a whole collection `POST /{collection}/{action}`
        (`/downloads/check`, `/device-codes/poll`); no other path holds a
@@ -1476,9 +1476,9 @@ paths:
       tags: [works]
       x-kivo-access: viewer
       parameters:
-        - name: counts
+        - name: previews
           in: query
-          description: Count each smart list by running its rules, and fill each list's `items`; without it a smart list's `workCount` is 0.
+          description: Fill each list's `items` and count each smart list by running its rules; without it a smart list's `workCount` is omitted.
           schema: {type: boolean}
       responses:
         "200":
@@ -1843,10 +1843,9 @@ paths:
       operationId: updateWork
       summary: Update work
       description: |
-        Each field sent is saved and locked, so refreshes keep it. Setting
-        `lockedFields` replaces the set of locked fields, which is how a field
-        is unlocked. `series.ordering` changes a series' episode ordering and
-        renumbers its episodes without touching watch state.
+        Each field sent is saved and locked, so refreshes keep it.
+        `series.ordering` changes a series' episode ordering and renumbers
+        its episodes without touching watch state.
       tags: [works]
       x-kivo-access: admin
       requestBody:
@@ -2125,11 +2124,10 @@ paths:
       summary: List artwork
       description: |
         Artwork to choose from.
-        Per type, the work's current artwork first (`selected`), then the
-        image files next to its media, newest first, then TMDb's images in
-        the metadata language and textless ones, best first. Each image is
-        shown through `GET /api/v1/images/{id}`, artwork not yet chosen as a preview
-        made the first time it's asked for; provider URLs are never sent.
+        Per type, the work's current artwork first (`selected`, shown through
+        `GET /api/v1/images/{id}`), then TMDb's images in the metadata language
+        and textless ones, best first (shown from `previewUrl`, chosen by
+        passing `url` to `selectWorkArtwork`).
         Without `type`, every type the work has: `poster`, `backdrop` and
         `logo` for a movie, series or other video, `poster` for a season,
         `still` for an episode.
@@ -2177,22 +2175,23 @@ paths:
         "404": {$ref: "#/components/responses/NotFound"}
         default: {$ref: "#/components/responses/Error"}
 
-  /api/v1/works/{id}/artwork/{artworkId}/select:
+  /api/v1/works/{id}/artwork/select:
     parameters:
       - {$ref: "#/components/parameters/ID"}
-      - name: artworkId
-        in: path
-        required: true
-        schema: {$ref: "#/components/schemas/ID"}
     post:
       operationId: selectWorkArtwork
       summary: Select artwork
       description: |
-        Makes an image `listWorkArtwork` listed the work's artwork of its
-        type: artwork not yet chosen is fetched or read in full and re-encoded like any
-        artwork. Refreshes keep it.
+        Fetches a provider image listed by `listWorkArtwork` and makes it the
+        work's artwork of its type, re-encoded like any artwork. Refreshes
+        keep it.
       tags: [works]
       x-kivo-access: admin
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/ArtworkSelect"}
       responses:
         "200":
           description: The chosen artwork.
@@ -3162,8 +3161,7 @@ paths:
         (delivery `conversion`), a remux where only the container is wrong,
         copying what it can. A book is always its original, and one the
         app can't play is `409` with code `notPlayable` and its
-        `reason`; so is a user without downloads
-        (`downloadsNotAllowed`). The selected subtitle is kept as a file
+        `reason`. The selected subtitle is kept as a file
         the app draws; for an app that draws none, a text subtitle
         is the conversion's own text track (method `stream`), which the
         player shows as it does a stream's, and any other is burned in.
@@ -3433,23 +3431,6 @@ paths:
           description: Not modified.
         "400": {$ref: "#/components/responses/BadRequest"}
         "404": {$ref: "#/components/responses/NotFound"}
-        default: {$ref: "#/components/responses/Error"}
-
-  /api/v1/metrics:
-    get:
-      operationId: getMetrics
-      summary: Get metrics
-      description: The Prometheus text exposition format. Scrape it with an API key.
-      tags: [health]
-      x-kivo-access: admin
-      responses:
-        "200":
-          description: The metrics.
-          content:
-            text/plain:
-              schema: {type: string}
-        "401": {$ref: "#/components/responses/Unauthorized"}
-        "403": {$ref: "#/components/responses/Forbidden"}
         default: {$ref: "#/components/responses/Error"}
 
   /api/v1/logs:
@@ -3767,8 +3748,8 @@ components:
           description: |
             For `transcodeBusy` and `notPlayable`, why. For `transcodeBusy`:
             `transcodeLimit` or `storageFull`. For `notPlayable`: `noTracks`,
-            `fileUnplayable`, `subtitleUnplayable`, `transcodeFailed`,
-            `keyframeIndexMissing` or `downloadsNotAllowed`.
+            `fileUnplayable`, `subtitleUnplayable`, `transcodeFailed`
+            or `keyframeIndexMissing`.
         mismatch:
           $ref: "#/components/schemas/CapabilityMismatch"
           description: For `fileUnplayable`, the capability the file failed.
@@ -4107,7 +4088,7 @@ components:
           type: string
           description: |
             For people, such as `Intel Quick Sync (QSV)`, `Intel VA-API`,
-            `AMD VA-API`, `NVIDIA NVENC`, `Apple VideoToolbox`, or for one
+            `AMD VA-API`, `NVIDIA NVENC`, or for one
             that can't be used the GPU itself.
         encoders:
           type: array
@@ -4128,7 +4109,7 @@ components:
     AcceleratorBackend:
       type: string
       description: The interface an accelerator is driven through.
-      enum: [vaapi, qsv, nvenc, videotoolbox]
+      enum: [vaapi, qsv, nvenc]
 
     ProcessedOn:
       type: string
@@ -5134,7 +5115,7 @@ components:
     WorkList:
       type: object
       description: A list of works a user keeps.
-      required: [id, name, kind, builtIn, workCount]
+      required: [id, name, kind, builtIn]
       properties:
         id: {$ref: "#/components/schemas/ID"}
         name: {type: string}
@@ -5145,15 +5126,15 @@ components:
         workCount:
           type: integer
           description: |
-            Works in the list the user sees. A smart list's is 0 except in
-            `listLists` with `counts`; the first page of its works has the
+            Works in the list the user sees. Omitted for a smart list except in
+            `listLists` with `previews`; the first page of its works has the
             count as `total`.
         smart: {$ref: "#/components/schemas/WorkListSmart"}
         items:
           type: array
           description: |
             The list's first works the user sees, up to 20, in the list's
-            order, as a Home row has them. Set by `listLists` with `counts`.
+            order, as a Home row has them. Set by `listLists` with `previews`.
           items: {$ref: "#/components/schemas/WorkSummary"}
         sort:
           $ref: "#/components/schemas/ListSort"
@@ -5960,7 +5941,7 @@ components:
     ExternalProvider:
       type: string
       description: A metadata provider an ID is from; `audible` is a book's ASIN.
-      enum: [tmdb, tvdb, imdb, anidb, audible]
+      enum: [tmdb, tvdb, imdb, audible]
 
     Version:
       type: object
@@ -6333,9 +6314,8 @@ components:
 
     Artwork:
       type: object
-      required: [id, type, source, selected, image]
+      required: [type, source, selected]
       properties:
-        id: {$ref: "#/components/schemas/ID"}
         type: {$ref: "#/components/schemas/ArtworkType"}
         source: {$ref: "#/components/schemas/ArtworkSource"}
         provider:
@@ -6351,13 +6331,24 @@ components:
           type: integer
           description: The original's height in pixels, when known.
         selected: {type: boolean}
-        image: {$ref: "#/components/schemas/ImageRef"}
+        image:
+          $ref: "#/components/schemas/ImageRef"
+          description: Present on the work's current (`selected`) artwork; served through `GET /api/v1/images/{id}`.
+        url:
+          type: string
+          description: For a provider's image not yet chosen, the URL to pass to `selectWorkArtwork`.
         previewUrl:
           type: string
-          description: |
-            For a provider's image not yet chosen, the provider's URL of a
-            small copy, for the client to show. The image route has no
-            preview of it.
+          description: For a provider's image not yet chosen, the provider's URL of a small copy, for the client to show.
+
+    ArtworkSelect:
+      type: object
+      required: [type, url]
+      properties:
+        type: {$ref: "#/components/schemas/ArtworkType"}
+        url:
+          type: string
+          description: A provider image URL from `listWorkArtwork`.
 
     ArtworkType:
       type: string
@@ -7194,14 +7185,14 @@ components:
         play, `mismatch` says why; `subtitleUnplayable` the chosen subtitle is
         an image file that can be neither drawn nor burned in;
         `keyframeIndexMissing`; `transcodeFailed`; `transcodeLimit` and
-        `storageFull` (try again later); `downloadsNotAllowed`; and for a
+        `storageFull` (try again later); and for a
         download's preparation, `sourceUnreadable` (the file couldn't be
         read, after trying again), `subtitlesUnavailable` (its chosen
         subtitle couldn't be prepared). The server never gives
         `planUnreadable`: the apps use it for a download whose plan on the
         device they can't read.
       enum: [noTracks, fileUnplayable, subtitleUnplayable, keyframeIndexMissing, transcodeFailed, transcodeLimit,
-        storageFull, downloadsNotAllowed, sourceUnreadable, subtitlesUnavailable, planUnreadable]
+        storageFull, sourceUnreadable, subtitlesUnavailable, planUnreadable]
 
     DialogueBoost:
       type: object

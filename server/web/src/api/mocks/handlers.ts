@@ -49,16 +49,16 @@ const unauthenticated = () => problem(401, "unauthenticated");
 
 /**
  * A list as the API answers, its count from the works it holds, and with
- * `counts` its first works. A smart list is counted only with `counts`.
+ * `previews` its first works. A smart list is counted only with `previews`.
  */
-function workListOf(api: MockApi, list: MockList, counts = false): WorkList {
+function workListOf(api: MockApi, list: MockList, previews = false): WorkList {
   const { workIds, added: _, ...rest } = list;
-  const workCount = list.kind === "smart" && !counts ? 0 : workIds.length;
+  const workCount = list.kind === "smart" && !previews ? undefined : workIds.length;
   return {
     ...rest,
-    workCount,
+    ...(workCount !== undefined ? { workCount } : {}),
     ...(list.kind === "manual" ? { sort: list.sort ?? "custom" } : {}),
-    ...(counts ? { items: listWorks(api, list).slice(0, 20) } : {}),
+    ...(previews ? { items: listWorks(api, list).slice(0, 20) } : {}),
   };
 }
 
@@ -326,7 +326,9 @@ export function createHandlers(api: MockApi) {
       const sorted = [...api.lists].sort(
         (a, b) => Number(b.builtIn) - Number(a.builtIn) || a.name.localeCompare(b.name),
       );
-      return response(200).json({ items: sorted.map((list) => workListOf(api, list, query.get("counts") === "true")) });
+      return response(200).json({
+        items: sorted.map((list) => workListOf(api, list, query.get("previews") === "true")),
+      });
     }),
     http.post("/api/v1/lists", async ({ request, response }) => {
       const { name, smart } = await request.json();
@@ -585,9 +587,21 @@ export function createHandlers(api: MockApi) {
       const items = api.artwork.filter((a) => a.type === (query.get("type") ?? "poster"));
       return response(200).json({ items });
     }),
-    http.post("/api/v1/works/{id}/artwork/{artworkId}/select", ({ params, response }) => {
-      const artwork = api.artwork.find((a) => a.id === params.artworkId);
-      return artwork ? response(200).json(artwork) : notFound();
+    http.post("/api/v1/works/{id}/artwork/select", async ({ request, response }) => {
+      const body = (await request.json()) as { type: string; url: string };
+      const id = body.url.slice(body.url.lastIndexOf("/") + 1).replace(/\.jpg$/, "");
+      const artwork = api.artwork.find((a) => a.type === body.type && (a.url === body.url || a.image?.id === id));
+      if (!artwork) return notFound();
+      return response(200).json({
+        type: artwork.type,
+        source: artwork.source,
+        provider: artwork.provider,
+        language: artwork.language,
+        width: artwork.width,
+        height: artwork.height,
+        selected: true,
+        image: artwork.image ?? { id, width: artwork.width, height: artwork.height },
+      });
     }),
     http.post("/api/v1/works/{id}/artwork", ({ response }) => {
       const artwork = api.artwork[0];

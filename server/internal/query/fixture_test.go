@@ -258,14 +258,11 @@ func (h *household) watch() {
 		h.play(v, h.expanse2.Version, 10*time.Minute)
 		h.play(v, h.blueyDouble, 14*time.Minute)
 		ctx := context.Background()
-		lists, err := h.q.Lists(ctx, v)
+		lists, err := h.q.Lists(ctx, v, false)
 		if err != nil {
 			h.t.Fatal(err)
 		}
 		if err := h.state.AddToList(ctx, v, lists[0].ID, h.toyStory.Work); err != nil {
-			h.t.Fatal(err)
-		}
-		if err := h.state.SetRating(ctx, v.User(), h.toyStory.Work, ptr(9)); err != nil {
 			h.t.Fatal(err)
 		}
 	}

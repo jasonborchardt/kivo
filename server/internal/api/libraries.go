@@ -94,7 +94,7 @@ func (h *handlers) ListLibraryAuthors(ctx context.Context, req gen.ListLibraryAu
 
 // ListLibraryBookSeries is a page of an audiobooks library's book series.
 func (h *handlers) ListLibraryBookSeries(ctx context.Context, req gen.ListLibraryBookSeriesRequestObject) (gen.ListLibraryBookSeriesResponseObject, error) {
-	g, err := libraryGrid(ctx, req.ID, req.Params.Offset, req.Params.Limit, h.deps.Query.SeriesList)
+	g, err := libraryGrid(ctx, req.ID, req.Params.Offset, req.Params.Limit, h.deps.Query.BookSeriesList)
 	if err != nil {
 		return nil, err
 	}
@@ -153,11 +153,8 @@ func (h *handlers) DeleteLibrary(ctx context.Context, req gen.DeleteLibraryReque
 }
 
 func (h *handlers) ScanLibrary(ctx context.Context, req gen.ScanLibraryRequestObject) (gen.ScanLibraryResponseObject, error) {
-	ask := h.deps.Scan.ScanLibrary
-	if req.Body != nil && deref(req.Body.Full) {
-		ask = h.deps.Scan.ScanLibraryFullWalk
-	}
-	if err := ask(ctx, req.ID); err != nil {
+	full := req.Body != nil && deref(req.Body.Full)
+	if err := h.deps.Scan.ScanLibrary(ctx, req.ID, full); err != nil {
 		return nil, err
 	}
 	return gen.ScanLibrary202JSONResponse{}, nil

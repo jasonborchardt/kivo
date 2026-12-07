@@ -339,12 +339,6 @@ func TestAcceleratorsAndNowPlaying(t *testing.T) {
 	if w := e.do("GET", "/api/v1/plays", e.nobodyToken, nil); w.Code != http.StatusForbidden {
 		t.Fatalf("a non-admin: %d", w.Code)
 	}
-	metrics := e.do("GET", "/api/v1/metrics", e.adminToken, nil).Body.String()
-	for _, want := range []string{`kivo_plays{summary="directPlay"} 1`, "kivo_seek_first_frame_seconds_count 1", "kivo_seek_first_frame_seconds_sum 1.2"} {
-		if !strings.Contains(metrics, want) {
-			t.Errorf("metrics lack %q:\n%s", want, metrics)
-		}
-	}
 }
 
 // TestPlayDialogueBoost checks that a play says whether it boosts dialogue,
@@ -437,7 +431,7 @@ func TestParseCapabilities(t *testing.T) {
 		Video: []playback.VideoEntry{
 			{Codec: "hevc", Delivery: both, Containers: []string{"mp4"}, Tags: []string{"hvc1"}, Profiles: []string{"Main 10"},
 				MaxLevel: 5.1, MaxBitDepth: 10, MaxWidth: 3840, MaxHeight: 2160, MaxFramerate: 60, MaxBitrate: 100_000_000, MaxRefFrames: 6,
-				Interlaced: ptr(false), Anamorphic: ptr(false), HDR: []media.DynamicRange{media.HDR10, playback.HDR10Plus, media.HLG},
+				Interlaced: ptr(false), Anamorphic: ptr(false), HDR: []media.DynamicRange{media.HDR10, media.HDR10Plus, media.HLG},
 				DolbyVision: []playback.DolbyVisionEntry{{Profile: 8, Compat: []int{1, 4}, EL: ptr(false)}}, DoviFallback: true},
 			{Codec: "av1", Delivery: []playback.Delivery{playback.DeliverFile}},
 			{Codec: "vp9", Delivery: []playback.Delivery{playback.DeliverStream}},
@@ -543,11 +537,11 @@ func TestVideoInfo(t *testing.T) {
 // resolution and HDR format.
 func TestVersionTracks(t *testing.T) {
 	v := version(query.Version{Tracks: []query.Track{
-		{Type: "video", Codec: "hevc", Width: 3840, Height: 2160, Range: "hdr10"},
-		{Type: "audio", Codec: "truehd", Language: "jpn"},
-		{Type: "audio", Codec: "eac3", Language: "eng"},
-		{Type: "audio", Codec: "aac", Language: "jpn", Title: "Director's commentary"},
-		{Type: "subtitle", Source: "external", Codec: "subrip", Language: "jpn"},
+		{Media: media.Track{Kind: media.Video, Codec: "hevc", Width: 3840, Height: 2160, Range: media.HDR10}},
+		{Media: media.Track{Kind: media.Audio, Codec: "truehd", Language: "jpn"}},
+		{Media: media.Track{Kind: media.Audio, Codec: "eac3", Language: "eng"}},
+		{Media: media.Track{Kind: media.Audio, Codec: "aac", Language: "jpn", Title: "Director's commentary"}},
+		{Source: "external", Media: media.Track{Kind: media.Subtitle, Codec: "subrip", Language: "jpn"}},
 	}}, "ja")
 	type facts struct{ original, commentary bool }
 	got := each(v.Tracks, func(t gen.Track) facts { return facts{deref(t.Original), deref(t.Commentary)} })

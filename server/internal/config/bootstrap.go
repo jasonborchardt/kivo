@@ -36,9 +36,6 @@ type Bootstrap struct {
 	LogLevel       string   `toml:"log_level"`       // debug, info, warn or error
 	LogFormat      string   `toml:"log_format"`      // text (logfmt) or json, for log tools
 	TMDbKey        string   `toml:"tmdb_key"`        // a TMDb API key or read access token, replacing the built-in one
-	// Audible, when off, describes books from their files alone and never
-	// asks Audible or Audnexus. The end-to-end tests run that way.
-	Audible bool `toml:"audible"`
 	// UpdateCheck, when off, never asks GitHub whether a newer release is
 	// out, and admins see no notice of one.
 	UpdateCheck bool `toml:"update_check"`
@@ -59,7 +56,6 @@ func DefaultBootstrap() Bootstrap {
 		FFprobe:     tool("ffprobe"),
 		LogLevel:    "info",
 		LogFormat:   "text",
-		Audible:     true,
 		UpdateCheck: true,
 	}
 }

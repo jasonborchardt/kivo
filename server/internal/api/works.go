@@ -266,7 +266,7 @@ func authorSummary(a query.Author) gen.PersonSummary {
 
 // seriesSummary is a series on an audiobooks library's "Series" tab, with
 // its first book's cover.
-func seriesSummary(s query.SeriesSummary) gen.BookSeriesSummary {
+func seriesSummary(s query.BookSeriesSummary) gen.BookSeriesSummary {
 	return gen.BookSeriesSummary{ID: s.ID, Name: s.Name, BookCount: s.Books, Cover: imageRef(s.Images.Poster)}
 }
 
@@ -384,7 +384,7 @@ func version(v query.Version, original string) gen.Version {
 	for _, p := range v.Parts {
 		out.Parts = append(out.Parts, gen.VersionPart{FileID: p.File, Name: p.Name, DurationMs: ms(p.Duration), SizeBytes: p.Size})
 	}
-	probed := each(v.Tracks, query.Track.Media)
+	probed := each(v.Tracks, func(t query.Track) media.Track { return t.Media })
 	originals := media.OriginalAudio(probed, original)
 	for i, t := range v.Tracks {
 		gt := track(t.ID, probed[i], t.Source)

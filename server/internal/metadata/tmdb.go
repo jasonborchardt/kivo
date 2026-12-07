@@ -38,12 +38,12 @@ const (
 type tmdb struct {
 	f      *fetcher
 	apiKey string
-	fresh  Freshness // of each request; set per call by with
+	fresh  freshness // of each request; set per call by with
 }
 
 // with returns a copy of t whose requests use cached answers only as fr
 // allows.
-func (t *tmdb) with(fr Freshness) *tmdb {
+func (t *tmdb) with(fr freshness) *tmdb {
 	c := *t
 	c.fresh = fr
 	return &c
@@ -60,10 +60,8 @@ func newTMDb(f *fetcher, key string) *tmdb {
 	return &tmdb{f: f, apiKey: cmp.Or(key, builtin)}
 }
 
-func (t *tmdb) Name() string { return provTMDb }
-
-// Owns reports whether u is on TMDb's image server.
-func (t *tmdb) Owns(u string) bool { return strings.HasPrefix(u, "https://image.tmdb.org/") }
+// owns reports whether u is on TMDb's image server.
+func (t *tmdb) owns(u string) bool { return strings.HasPrefix(u, "https://image.tmdb.org/") }
 
 // lookupID picks, from a movie's or series' IDs, the one to look it up by.
 // It prefers TMDb's own ID, then one TMDb can find it by.
@@ -90,7 +88,7 @@ func lookupID(kind catalog.WorkKind, ids []catalog.ExternalID) (catalog.External
 
 // lookup returns the kind and TMDb ID of the movie or series r names. For a
 // season or episode, it returns those of the series.
-func (t *tmdb) lookup(ctx context.Context, r Ref) (catalog.WorkKind, string, error) {
+func (t *tmdb) lookup(ctx context.Context, r workRef) (catalog.WorkKind, string, error) {
 	kind := r.Kind
 	if kind == catalog.KindSeason || kind == catalog.KindEpisode {
 		kind = catalog.KindSeries
@@ -103,7 +101,7 @@ func (t *tmdb) lookup(ctx context.Context, r Ref) (catalog.WorkKind, string, err
 	return kind, tmdbID, err
 }
 
-func (t *tmdb) Describe(ctx context.Context, r Ref, lang string, fr Freshness) (*Description, error) {
+func (t *tmdb) describe(ctx context.Context, r workRef, lang string, fr freshness) (*description, error) {
 	t = t.with(fr)
 	kind, tmdbID, err := t.lookup(ctx, r)
 	if err != nil {
@@ -124,9 +122,9 @@ func (t *tmdb) Describe(ctx context.Context, r Ref, lang string, fr Freshness) (
 		if err != nil {
 			return nil, err
 		}
-		d := &Description{Title: sn.Name, Overview: sn.Overview, ReleaseDate: sn.AirDate}
+		d := &description{Title: sn.Name, Overview: sn.Overview, ReleaseDate: sn.AirDate}
 		if sn.PosterPath != "" {
-			d.Images.Posters = []Image{{URL: tmdbImages + sn.PosterPath}}
+			d.Images.Posters = []providerImage{{URL: tmdbImages + sn.PosterPath}}
 		}
 		return d, nil
 	}
@@ -134,17 +132,17 @@ func (t *tmdb) Describe(ctx context.Context, r Ref, lang string, fr Freshness) (
 	if err != nil {
 		return nil, err
 	}
-	d := &Description{
+	d := &description{
 		Title: e.Name, Overview: e.Overview, ReleaseDate: e.AirDate,
 		Cast: castOf(e.GuestStars), Crew: crewOf(e.Crew), Community: e.community(),
 	}
 	if e.StillPath != "" {
-		d.Images.Stills = []Image{{URL: tmdbImages + e.StillPath}}
+		d.Images.Stills = []providerImage{{URL: tmdbImages + e.StillPath}}
 	}
 	return d, nil
 }
 
-func (t *tmdb) describeMovie(ctx context.Context, tmdbID, lang string) (*Description, error) {
+func (t *tmdb) describeMovie(ctx context.Context, tmdbID, lang string) (*description, error) {
 	m, err := t.movie(ctx, tmdbID, lang)
 	if err != nil {
 		return nil, err
@@ -154,7 +152,7 @@ func (t *tmdb) describeMovie(ctx context.Context, tmdbID, lang string) (*Descrip
 		return nil, err
 	}
 	tr := translated(m.Translations, m.OriginalLanguage)
-	d := &Description{
+	d := &description{
 		Title:         cmp.Or(m.Title, tr.Data.Title, m.OriginalTitle),
 		OriginalTitle: m.OriginalTitle, OriginalLanguage: m.OriginalLanguage,
 		ReleaseDate: m.ReleaseDate, Overview: cmp.Or(m.Overview, tr.Data.Overview),
@@ -175,16 +173,16 @@ func (t *tmdb) describeMovie(ctx context.Context, tmdbID, lang string) (*Descrip
 		}
 	}
 	if c := m.BelongsToCollection; c != nil && c.Name != "" {
-		d.Collection = &Collection{Ref: catalog.CollectionRef{Key: provTMDb + ":" + strconv.Itoa(c.ID), Name: c.Name}}
+		d.Collection = &providerCollection{Ref: catalog.CollectionRef{Key: provTMDb + ":" + strconv.Itoa(c.ID), Name: c.Name}}
 		coll, err := t.collection(ctx, c.ID, lang)
 		switch {
 		case err == nil:
 			d.Collection.Ref.Order = collectionOrder(coll, m.ID)
 			if coll.PosterPath != "" {
-				d.Collection.Images.Posters = []Image{{URL: tmdbImages + coll.PosterPath}}
+				d.Collection.Images.Posters = []providerImage{{URL: tmdbImages + coll.PosterPath}}
 			}
 			if coll.BackdropPath != "" {
-				d.Collection.Images.Backdrops = []Image{{URL: tmdbImages + coll.BackdropPath}}
+				d.Collection.Images.Backdrops = []providerImage{{URL: tmdbImages + coll.BackdropPath}}
 			}
 		case !errors.Is(err, ErrNotFound):
 			return nil, err
@@ -193,13 +191,13 @@ func (t *tmdb) describeMovie(ctx context.Context, tmdbID, lang string) (*Descrip
 	return d, nil
 }
 
-func (t *tmdb) describeSeries(ctx context.Context, sr *tmdbSeries, lang string) (*Description, error) {
+func (t *tmdb) describeSeries(ctx context.Context, sr *tmdbSeries, lang string) (*description, error) {
 	imgs, err := t.seriesImages(ctx, sr, lang)
 	if err != nil {
 		return nil, err
 	}
 	tr := translated(sr.Translations, sr.OriginalLanguage)
-	d := &Description{
+	d := &description{
 		Title:         cmp.Or(sr.Name, tr.Data.Name, sr.OriginalName),
 		OriginalTitle: sr.OriginalName, OriginalLanguage: sr.OriginalLanguage,
 		ReleaseDate: sr.FirstAirDate, Overview: cmp.Or(sr.Overview, tr.Data.Overview),
@@ -220,22 +218,22 @@ func (t *tmdb) describeSeries(ctx context.Context, sr *tmdbSeries, lang string) 
 	return d, nil
 }
 
-func (t *tmdb) Images(ctx context.Context, r Ref, lang string) (Images, error) {
+func (t *tmdb) images(ctx context.Context, r workRef, lang string) (providerImages, error) {
 	kind, tmdbID, err := t.lookup(ctx, r)
 	if err != nil {
-		return Images{}, err
+		return providerImages{}, err
 	}
 	if kind == catalog.KindMovie {
 		m, err := t.movie(ctx, tmdbID, lang)
 		if err != nil {
-			return Images{}, err
+			return providerImages{}, err
 		}
 		set, err := t.movieImages(ctx, m, lang)
 		return imagesOf(set, m.OriginalLanguage), err
 	}
 	sr, err := t.series(ctx, tmdbID, lang)
 	if err != nil {
-		return Images{}, err
+		return providerImages{}, err
 	}
 	var set tmdbImageSet
 	switch r.Kind {
@@ -246,7 +244,7 @@ func (t *tmdb) Images(ctx context.Context, r Ref, lang string) (Images, error) {
 	default:
 		sn, e, ferr := t.episodeOf(ctx, sr, r, lang)
 		if ferr != nil {
-			return Images{}, ferr
+			return providerImages{}, ferr
 		}
 		set, err = t.childImages(ctx, sr, fmt.Sprintf("/tv/%d/season/%d/episode/%d/images", sr.ID, sn.SeasonNumber, e.EpisodeNumber), lang)
 	}
@@ -288,7 +286,7 @@ func (t *tmdb) get(ctx context.Context, path string, params url.Values, ttl func
 	return nil
 }
 
-func (t *tmdb) Search(ctx context.Context, kind catalog.WorkKind, q Query, lang string) ([]Match, error) {
+func (t *tmdb) search(ctx context.Context, kind catalog.WorkKind, q Query, lang string) ([]Match, error) {
 	p := url.Values{"query": {q.Title}, "language": {lang}, "include_adult": {"false"}}
 	path := "/search/movie"
 	if kind == catalog.KindSeries {
@@ -327,8 +325,8 @@ func (t *tmdb) Search(ctx context.Context, kind catalog.WorkKind, q Query, lang 
 	return out, nil
 }
 
-// Resolve turns any supported ID into a match that carries the TMDb ID.
-func (t *tmdb) Resolve(ctx context.Context, x catalog.ExternalID, lang string) (Match, error) {
+// resolve turns any supported ID into a match that carries the TMDb ID.
+func (t *tmdb) resolve(ctx context.Context, x catalog.ExternalID, lang string) (Match, error) {
 	tmdbID, err := t.tmdbID(ctx, x)
 	if err != nil {
 		return Match{}, err
@@ -455,17 +453,20 @@ func (t *tmdb) movie(ctx context.Context, tmdbID, lang string) (*tmdbMovie, erro
 	return &m, nil
 }
 
-// movieImages returns a movie's images. Usually these are the images in its
-// details. For a movie made in another language (see allLanguages), it
-// fetches every image TMDb has, cached as long as the details.
-func (t *tmdb) movieImages(ctx context.Context, m *tmdbMovie, lang string) (tmdbImageSet, error) {
-	if !allLanguages(lang, m.OriginalLanguage) {
-		return m.Images, nil
+// tmdbImagesFor returns a movie's or series' images. Usually these are the
+// images in its details. For a work made in another language (see
+// allLanguages), it fetches every image TMDb has, cached with ttl.
+func (t *tmdb) tmdbImagesFor(ctx context.Context, path, lang, origLang string, embedded tmdbImageSet, ttl time.Duration) (tmdbImageSet, error) {
+	if !allLanguages(lang, origLang) {
+		return embedded, nil
 	}
 	var out tmdbImageSet
-	ttl := fixed(movieTTL(m.ReleaseDate, time.Now()))
-	err := t.get(ctx, "/movie/"+strconv.Itoa(m.ID)+"/images", nil, ttl, &out)
+	err := t.get(ctx, path, nil, fixed(ttl), &out)
 	return out, err
+}
+
+func (t *tmdb) movieImages(ctx context.Context, m *tmdbMovie, lang string) (tmdbImageSet, error) {
+	return t.tmdbImagesFor(ctx, "/movie/"+strconv.Itoa(m.ID)+"/images", lang, m.OriginalLanguage, m.Images, movieTTL(m.ReleaseDate, time.Now()))
 }
 
 func (t *tmdb) series(ctx context.Context, tmdbID, lang string) (*tmdbSeries, error) {
@@ -483,14 +484,8 @@ func (t *tmdb) series(ctx context.Context, tmdbID, lang string) (*tmdbSeries, er
 	return &s, nil
 }
 
-// seriesImages returns a series' images, as movieImages does for a movie.
 func (t *tmdb) seriesImages(ctx context.Context, s *tmdbSeries, lang string) (tmdbImageSet, error) {
-	if !allLanguages(lang, s.OriginalLanguage) {
-		return s.Images, nil
-	}
-	var out tmdbImageSet
-	err := t.get(ctx, fmt.Sprintf("/tv/%d/images", s.ID), nil, fixed(seriesTTL(s.ended())), &out)
-	return out, err
+	return t.tmdbImagesFor(ctx, fmt.Sprintf("/tv/%d/images", s.ID), lang, s.OriginalLanguage, s.Images, seriesTTL(s.ended()))
 }
 
 func (t *tmdb) season(ctx context.Context, s *tmdbSeries, n int, lang string) (*tmdbSeason, error) {

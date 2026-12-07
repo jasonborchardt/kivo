@@ -36,8 +36,6 @@ type audible struct{ f *fetcher }
 
 func newAudible(f *fetcher) *audible { return &audible{f: f} }
 
-func (a *audible) Name() string { return provAudible }
-
 // audibleSearchGroups lists the parts of a product a search returns. That is
 // enough to match on and to fill a Match.
 const audibleSearchGroups = "contributors,product_attrs,product_desc,series"
@@ -65,14 +63,11 @@ type audibleProduct struct {
 	} `json:"series"`
 }
 
-// Search searches Audible's catalog by title and author, in Audible's order
+// search searches Audible's catalog by title and author, in Audible's order
 // of relevance. Podcasts are left out.
-func (a *audible) Search(ctx context.Context, country string, q BookQuery, fr Freshness) ([]Book, error) {
+func (a *audible) search(ctx context.Context, country string, q BookQuery, fr freshness) ([]providerBook, error) {
 	region := audibleRegion(country)
-	host, ok := audibleHosts[region]
-	if !ok {
-		return nil, fmt.Errorf("%w: audible region %q", ErrNotFound, region)
-	}
+	host := audibleHosts[region]
 	p := url.Values{"num_results": {"10"}, "products_sort_by": {"Relevance"}, "response_groups": {audibleSearchGroups}}
 	if q.Title != "" {
 		p.Set("title", q.Title)
@@ -91,23 +86,23 @@ func (a *audible) Search(ctx context.Context, country string, q BookQuery, fr Fr
 	if err := json.Unmarshal(body, &res); err != nil {
 		return nil, fmt.Errorf("decode audible search: %w", err)
 	}
-	out := []Book{}
+	out := []providerBook{}
 	for _, r := range res.Products {
 		if r.ASIN == "" || r.Title == "" || strings.EqualFold(r.ContentType, "Podcast") {
 			continue
 		}
-		b := Book{
+		b := providerBook{
 			ID: r.ASIN, Title: clean(r.Title, maxTitle), Subtitle: optText(r.Subtitle, maxTitle),
 			Authors: bookAuthors(r.Authors), Narrators: []string{},
 			Description: optText(plainText(r.Summary), maxOverview), Publisher: optText(r.Publisher, maxName),
-			ReleaseDate: optDate(r.ReleaseDate), Duration: r.Runtime.minutes(), Series: []BookSeries{},
+			ReleaseDate: optDate(r.ReleaseDate), Duration: r.Runtime.minutes(), Series: []bookSeries{},
 		}
 		for _, n := range r.Narrators {
 			b.Narrators = appendNew(b.Narrators, clean(n.Name, maxName))
 		}
 		for _, s := range r.Series {
 			if s.Title != "" {
-				b.Series = append(b.Series, BookSeries{ID: s.ASIN, Name: clean(s.Title, maxTitle), Position: positionLabel(string(s.Sequence))})
+				b.Series = append(b.Series, bookSeries{ID: s.ASIN, Name: clean(s.Title, maxTitle), Position: positionLabel(string(s.Sequence))})
 			}
 		}
 		out = append(out, b)
@@ -140,10 +135,10 @@ type audnexusBook struct {
 	SeriesSecondary *audnexusSeries `json:"seriesSecondary"`
 }
 
-// Book returns a book by its ASIN from Audnexus, in the country's store.
+// book returns a book by its ASIN from Audnexus, in the country's store.
 // Audnexus genres of type "genre" become the book's genres, and those of
 // type "tag", Audible's finer categories, its tags.
-func (a *audible) Book(ctx context.Context, country, asin string, fr Freshness) (*Book, error) {
+func (a *audible) book(ctx context.Context, country, asin string, fr freshness) (*providerBook, error) {
 	var r audnexusBook
 	if err := a.audnexus(ctx, "books", audibleRegion(country), asin, fr, func(body []byte) time.Duration {
 		var d struct {
@@ -154,9 +149,9 @@ func (a *audible) Book(ctx context.Context, country, asin string, fr Freshness) 
 	}, &r); err != nil {
 		return nil, err
 	}
-	b := &Book{
+	b := &providerBook{
 		ID: r.ASIN, Title: clean(r.Title, maxTitle), Subtitle: optText(r.Subtitle, maxTitle),
-		Authors: bookAuthors(r.Authors), Narrators: []string{}, Genres: []string{}, Tags: []string{}, Series: []BookSeries{},
+		Authors: bookAuthors(r.Authors), Narrators: []string{}, Genres: []string{}, Tags: []string{}, Series: []bookSeries{},
 		Description: optText(plainText(r.Summary), maxOverview), Publisher: optText(r.Publisher, maxName),
 		ReleaseDate: optDate(r.Released), Duration: r.Runtime.minutes(),
 	}
@@ -176,7 +171,7 @@ func (a *audible) Book(ctx context.Context, country, asin string, fr Freshness) 
 	}
 	for _, s := range []*audnexusSeries{r.SeriesPrimary, r.SeriesSecondary} {
 		if s != nil && s.Name != "" {
-			b.Series = append(b.Series, BookSeries{ID: s.ASIN, Name: clean(s.Name, maxTitle), Position: positionLabel(string(s.Position))})
+			b.Series = append(b.Series, bookSeries{ID: s.ASIN, Name: clean(s.Name, maxTitle), Position: positionLabel(string(s.Position))})
 		}
 	}
 	if r.Image != "" {
@@ -185,9 +180,9 @@ func (a *audible) Book(ctx context.Context, country, asin string, fr Freshness) 
 	return b, nil
 }
 
-// Author returns an author's biography and photo by their ASIN from
+// author returns an author's biography and photo by their ASIN from
 // Audnexus, in the country's store.
-func (a *audible) Author(ctx context.Context, country, asin string, fr Freshness) (*Author, error) {
+func (a *audible) author(ctx context.Context, country, asin string, fr freshness) (*providerAuthor, error) {
 	var r struct {
 		ASIN        string `json:"asin"`
 		Name        string `json:"name"`
@@ -197,7 +192,7 @@ func (a *audible) Author(ctx context.Context, country, asin string, fr Freshness
 	if err := a.audnexus(ctx, "authors", audibleRegion(country), asin, fr, fixed(ttlAuthor), &r); err != nil {
 		return nil, err
 	}
-	out := &Author{ID: asin, Name: clean(r.Name, maxName), Bio: optText(plainText(r.Description), maxOverview)}
+	out := &providerAuthor{ID: asin, Name: clean(r.Name, maxName), Bio: optText(plainText(r.Description), maxOverview)}
 	if r.Image != "" {
 		out.Image = &r.Image
 	}
@@ -205,7 +200,7 @@ func (a *audible) Author(ctx context.Context, country, asin string, fr Freshness
 }
 
 // audnexus GETs a book or an author by ASIN in a region.
-func (a *audible) audnexus(ctx context.Context, what, region, asin string, fr Freshness, ttl func([]byte) time.Duration, v any) error {
+func (a *audible) audnexus(ctx context.Context, what, region, asin string, fr freshness, ttl func([]byte) time.Duration, v any) error {
 	if _, ok := audibleHosts[region]; !ok || !IsASIN(asin) {
 		return fmt.Errorf("%w: audnexus %s %q in %q", ErrNotFound, what, asin, region)
 	}
@@ -220,11 +215,11 @@ func (a *audible) audnexus(ctx context.Context, what, region, asin string, fr Fr
 	return nil
 }
 
-func bookAuthors(ps []audiblePerson) []BookAuthor {
-	out := []BookAuthor{}
+func bookAuthors(ps []audiblePerson) []bookAuthor {
+	out := []bookAuthor{}
 	for _, p := range ps {
 		if n := clean(p.Name, maxName); n != "" {
-			out = append(out, BookAuthor{ID: p.ASIN, Name: n})
+			out = append(out, bookAuthor{ID: p.ASIN, Name: n})
 		}
 	}
 	return out

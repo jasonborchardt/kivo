@@ -110,7 +110,7 @@ func TestProvisionalWorks(t *testing.T) {
 func TestBrowsePaging(t *testing.T) {
 	h := newHousehold(t)
 	h.watch()
-	for _, sort := range []string{"title", "addedAt", "releaseDate", "rating", "myRating", "runtimeMs", "lastPlayedAt", "lastEpisodeAddedAt"} {
+	for _, sort := range []string{"title", "addedAt", "releaseDate", "rating", "runtimeMs", "lastPlayedAt", "lastEpisodeAddedAt"} {
 		t.Run(string(sort), func(t *testing.T) {
 			all, err := h.browse(h.admin, h.movies, grid{Sort: sort})
 			if err != nil {
@@ -183,8 +183,6 @@ func TestBrowseOrders(t *testing.T) {
 		// Blade Runner's 9 from 12 votes weighs less than Toy Story 2's 7.6
 		// from 14,000. Home Movie and the unmatched film have no rating.
 		"rating": {"movie:Dune", "movie:Toy Story", "movie:Toy Story 2", "movie:Blade Runner", "movie:Home Movie", "movie:some.film.2023"},
-		// The admin rated only Toy Story.
-		"myRating": {"movie:Toy Story", "movie:Blade Runner", "movie:Dune", "movie:Home Movie", "movie:Toy Story 2", "movie:some.film.2023"},
 		// Dune's file runs 2h35m, the others 2h.
 		"runtimeMs":    {"movie:Blade Runner", "movie:Home Movie", "movie:Toy Story", "movie:Toy Story 2", "movie:some.film.2023", "movie:Dune"},
 		"lastPlayedAt": {"movie:Dune", "movie:Blade Runner", "movie:Home Movie", "movie:Toy Story", "movie:Toy Story 2", "movie:some.film.2023"},
@@ -637,7 +635,7 @@ func TestDetailVersions(t *testing.T) {
 		t.Fatalf("the 4K copy's versions = %v, want %v", versions(copy4K), want)
 	}
 	uhd := copy4K.Versions[0]
-	if !uhd.Unavailable || uhd.Library != h.uhd || uhd.Parts[0].Path == "" || uhd.Tracks[0].Width != 3840 || uhd.Tracks[0].DolbyVisionProfile != 8 {
+	if !uhd.Unavailable || uhd.Library != h.uhd || uhd.Parts[0].Name == "" || uhd.Tracks[0].Media.Width != 3840 || uhd.Tracks[0].Media.DolbyVisionProfile != 8 {
 		t.Errorf("4K version = %+v", uhd)
 	}
 
@@ -647,9 +645,6 @@ func TestDetailVersions(t *testing.T) {
 	}
 	if !slices.Equal(versions(friend), order) {
 		t.Errorf("friend's versions = %v, want %v", versions(friend), order)
-	}
-	if friend.Versions[0].Parts[0].Path != "" {
-		t.Error("a non-admin sees file paths")
 	}
 	if _, err := h.q.Detail(ctx, h.friend, h.finalCut4K.Work); !errors.Is(err, query.ErrNotFound) {
 		t.Errorf("friend sees the 4K copy: %v", err)
@@ -1137,7 +1132,7 @@ func TestWatchHistory(t *testing.T) {
 
 	// The friend's own plays come newest first. The double episode counts
 	// as a play of each of its episodes.
-	p, err := h.q.History(ctx, h.friend, "", 0)
+	p, err := h.q.History(ctx, h.friend, h.friend.User(), "", 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1151,18 +1146,18 @@ func TestWatchHistory(t *testing.T) {
 	}
 
 	// The server-wide history, as the admin sees it, has everyone's plays.
-	if p, err = h.q.ServerHistory(ctx, h.admin, "", 0); err != nil || len(p.Items) != 10 || p.Next != "" {
+	if p, err = h.q.History(ctx, h.admin, id.ID{}, "", 0); err != nil || len(p.Items) != 10 || p.Next != "" {
 		t.Fatalf("server-wide: %d plays, next %q, %v", len(p.Items), p.Next, err)
 	}
 	// Plays of works a Viewer can't see are left out, so the kid sees only
 	// Bluey.
-	if p, err = h.q.ServerHistory(ctx, h.kid, "", 0); err != nil || len(p.Items) != 4 {
+	if p, err = h.q.History(ctx, h.kid, id.ID{}, "", 0); err != nil || len(p.Items) != 4 {
 		t.Fatalf("the kid's view of the server-wide history: %v, %v", works(p), err)
 	}
-	if p, err = h.q.History(ctx, h.kid, "", 0); err != nil || len(p.Items) != 0 {
+	if p, err = h.q.History(ctx, h.kid, h.kid.User(), "", 0); err != nil || len(p.Items) != 0 {
 		t.Fatalf("the kid's own history: %v, %v", works(p), err)
 	}
-	if _, err := h.q.History(ctx, h.friend, "bogus", 0); !errors.Is(err, query.ErrInvalid) {
+	if _, err := h.q.History(ctx, h.friend, h.friend.User(), "bogus", 0); !errors.Is(err, query.ErrInvalid) {
 		t.Fatalf("a bad cursor: %v", err)
 	}
 }

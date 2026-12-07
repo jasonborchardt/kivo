@@ -20,9 +20,8 @@ import (
 	"github.com/mmcdole/kivo/internal/catalog"
 	"github.com/mmcdole/kivo/internal/config"
 	"github.com/mmcdole/kivo/internal/discovery"
+	"github.com/mmcdole/kivo/internal/disk"
 	"github.com/mmcdole/kivo/internal/events"
-	"github.com/mmcdole/kivo/internal/health"
-	"github.com/mmcdole/kivo/internal/id"
 	"github.com/mmcdole/kivo/internal/identify"
 	"github.com/mmcdole/kivo/internal/markers"
 	"github.com/mmcdole/kivo/internal/media/ffmpeg"
@@ -44,7 +43,7 @@ import (
 // server is every component, wired.
 type server struct {
 	boot       config.Bootstrap
-	logs       *health.Logs
+	logs       *api.Logs
 	db         *store.DB
 	settings   *config.Store
 	runner     *tasks.Runner
@@ -63,7 +62,6 @@ type server struct {
 	playback   *playback.Service
 	downloads  *playback.Downloads
 	ffmpeg     *ffmpeg.Runner
-	problems   *health.Registry
 	discovery  *discovery.Responder
 	release    *kivoversion.Checker
 	api        *api.Server
@@ -90,7 +88,7 @@ const logLines = 5000
 
 // setupLogging logs to stderr as text or JSON. It also keeps the newest
 // lines at the log level in memory, and those publish on bus.
-func setupLogging(boot config.Bootstrap, bus *events.Bus) *health.Logs {
+func setupLogging(boot config.Bootstrap, bus *events.Bus) *api.Logs {
 	var level slog.Level
 	_ = level.UnmarshalText([]byte(boot.LogLevel)) // validated by config
 	opt := &slog.HandlerOptions{Level: level}
@@ -103,15 +101,15 @@ func setupLogging(boot config.Bootstrap, bus *events.Bus) *health.Logs {
 	return logs
 }
 
-func newLogs(capacity int, bus *events.Bus) *health.Logs {
-	return health.NewLogs(capacity, func() {
+func newLogs(capacity int, bus *events.Bus) *api.Logs {
+	return api.NewLogs(capacity, func() {
 		bus.Publish(events.Event{Kind: events.LogsChanged, Scope: events.Scope{AdminOnly: true}})
 	})
 }
 
 // run wires the server, runs every part and serves the API on boot.Listen,
 // until ctx ends.
-func run(ctx context.Context, boot config.Bootstrap, logs *health.Logs, bus *events.Bus) error {
+func run(ctx context.Context, boot config.Bootstrap, logs *api.Logs, bus *events.Bus) error {
 	ctx, stop := context.WithCancel(ctx)
 	defer stop()
 	s, err := newServer(ctx, boot, logs, bus)
@@ -131,7 +129,6 @@ func run(ctx context.Context, boot config.Bootstrap, logs *health.Logs, bus *eve
 	runners := map[string]func(context.Context) error{
 		"tasks":    s.runner.Run,
 		"auth":     s.auth.Run,
-		"problems": s.problems.Run,
 		"playback": s.playback.Run,
 		"watcher":  s.scanner.Watch,
 		"release":  s.release.Run,
@@ -147,7 +144,10 @@ func run(ctx context.Context, boot config.Bootstrap, logs *health.Logs, bus *eve
 		})
 	}
 	// Capabilities stays empty until the accelerator test finishes, seconds after start.
-	wg.Go(func() { s.ffmpeg.DetectAccelerators(work, filepath.Join(boot.CacheDir, "media")) })
+	wg.Go(func() {
+		s.ffmpeg.DetectAccelerators(work, filepath.Join(boot.CacheDir, "media"))
+		s.playback.ReportAcceleratorProblems(work)
+	})
 	shutdown, err := s.listen(ctx, errs, stop)
 	if err != nil {
 		stopWork()
@@ -176,14 +176,12 @@ func run(ctx context.Context, boot config.Bootstrap, logs *health.Logs, bus *eve
 // a layer:
 //   - The runner's callback records a run's end in activity.
 //   - The auth callback creates a new user's default list in userstate.
-//   - The subtitles callback moves playback's downloads.
 //   - The settings callback notifies the watcher and the advertisement,
 //     which are built after settings and reached through s.
-//   - The health callbacks publish and record problems, and announce log
-//     lines.
+//   - The activity and log callbacks record problems and announce log lines.
 //
 // None of the callbacks is called before run.
-func newServer(ctx context.Context, boot config.Bootstrap, logs *health.Logs, bus *events.Bus) (*server, error) {
+func newServer(ctx context.Context, boot config.Bootstrap, logs *api.Logs, bus *events.Bus) (s *server, err error) {
 	for _, dir := range []string{boot.DataDir, boot.CacheDir, boot.BackupDir} {
 		if err := os.MkdirAll(dir, 0o755); err != nil {
 			return nil, err
@@ -193,7 +191,12 @@ func newServer(ctx context.Context, boot config.Bootstrap, logs *health.Logs, bu
 	if err != nil {
 		return nil, err
 	}
-	s := &server{boot: boot, logs: logs, db: db}
+	defer func() {
+		if err != nil {
+			_ = db.Close()
+		}
+	}()
+	s = &server{boot: boot, logs: logs, db: db}
 	if s.settings, err = config.Open(ctx, db, config.Options{Changed: s.settingsChanged}); err != nil {
 		return nil, err
 	}
@@ -213,36 +216,48 @@ func newServer(ctx context.Context, boot config.Bootstrap, logs *health.Logs, bu
 	} else {
 		query.LogBrokenSmartLists(ctx, saved)
 	}
+	if kind := db.NetworkFS(); kind != "" {
+		s.activity.RecordProblem(ctx, activity.Problem{
+			Component: "store",
+			Code:      "databaseNotLocal",
+			Message:   fmt.Sprintf("The database is on a %s filesystem (%s). Network and FUSE filesystems can corrupt SQLite databases.", kind, db.Path()),
+			Severity:  activity.Warning,
+		})
+	}
+	cacheRoom := &disk.Room{
+		Dir: boot.CacheDir,
+		OnFull: func() {
+			s.activity.RecordProblem(context.Background(), activity.Problem{
+				Component: "cache", Code: "cacheFull", Severity: activity.Warning,
+				Message: "The cache disk is almost full. Background work is paused until space is freed.",
+			})
+		},
+	}
 	s.metadata = metadata.New(db, metadata.Deps{
 		Catalog: s.catalog, Imager: s.ffmpeg, Settings: s.settings, Events: bus, Tasks: s.runner,
-		CacheDir: boot.CacheDir, ImageDir: filepath.Join(boot.DataDir, "images"),
-	}, metadata.Options{Audible: boot.Audible, TMDbKey: boot.TMDbKey})
-	s.previews = previews.New(db, previews.Deps{Catalog: s.catalog, Media: s.ffmpeg, Tasks: s.runner, CacheDir: boot.CacheDir})
+		CacheDir: boot.CacheDir, ImageDir: filepath.Join(boot.DataDir, "images"), Problems: s.activity.RecordProblem,
+	}, metadata.Options{Audible: os.Getenv("KIVO_AUDIBLE") != "false", TMDbKey: boot.TMDbKey})
+	s.previews = previews.New(db, previews.Deps{Catalog: s.catalog, Media: s.ffmpeg, Tasks: s.runner, CacheDir: boot.CacheDir, Room: cacheRoom})
 	s.subtitles = subtitles.New(db, subtitles.Deps{
 		Catalog: s.catalog, Users: s.users, Userstate: s.userstate, Settings: s.settings, Media: s.ffmpeg, Tasks: s.runner,
-		CacheDir: boot.CacheDir, SubtitleDir: filepath.Join(boot.DataDir, "subtitles"),
-	}, subtitles.Options{
-		Replaced: func(ctx context.Context, tx *store.Tx, replaced []id.ID, by id.ID) error {
-			return s.downloads.SubtitlesReplaced(ctx, tx, replaced, by)
-		},
+		CacheDir: boot.CacheDir, SubtitleDir: filepath.Join(boot.DataDir, "subtitles"), Room: cacheRoom, Problems: s.activity.RecordProblem,
 	})
 	s.markers = markers.New(db, markers.Deps{
-		Catalog: s.catalog, Media: s.ffmpeg, Tasks: s.runner, Settings: s.settings, CacheDir: boot.CacheDir,
+		Catalog: s.catalog, Media: s.ffmpeg, Tasks: s.runner, CacheDir: boot.CacheDir, Room: cacheRoom,
 	})
 	s.identifier = identify.New(db, identify.Deps{
 		Catalog: s.catalog, Metadata: s.metadata, Userstate: s.userstate, Activity: s.activity, Tasks: s.runner, Markers: s.markers,
-		ScanStep: tasks.StepOf{Task: scan.TaskScanLibraries, Step: scan.StepIdentify},
 	})
 	s.scanner = scan.New(db, scan.Deps{
 		Catalog: s.catalog, Tasks: s.runner, Prober: s.ffmpeg, Settings: s.settings, Identifier: s.identifier,
-		Previews: s.previews, Subtitles: s.subtitles,
+		Previews: s.previews, Subtitles: s.subtitles, Problems: s.activity.RecordProblem,
 	}, scan.Options{})
 	if !s.ffmpeg.Chromaprint(ctx) {
 		slog.WarnContext(ctx, "kivo: this ffmpeg writes no Chromaprint fingerprints; intro and credits markers come from chapters only", "path", boot.FFmpeg)
 	}
 	tc, err := transcode.New(transcode.Deps{
-		Media: s.ffmpeg, Keys: transcode.ContainerIndex{},
-		Dir: filepath.Join(boot.CacheDir, "transcode"), Downloads: filepath.Join(boot.CacheDir, "downloads"),
+		Media: s.ffmpeg,
+		Dir:   filepath.Join(boot.CacheDir, "transcode"), Downloads: filepath.Join(boot.CacheDir, "downloads"),
 	}, transcode.Options{})
 	if err != nil {
 		return nil, fmt.Errorf("set up transcoding: %w", err)
@@ -252,13 +267,6 @@ func newServer(ctx context.Context, boot config.Bootstrap, logs *health.Logs, bu
 		Activity: s.activity, Subtitles: s.subtitles, Previews: s.previews, Accelerators: s.ffmpeg, Events: bus,
 	})
 	s.downloads = playback.NewDownloads(s.playback)
-	s.problems = health.NewRegistry([]health.Reporter{db, s.metadata, s.scanner, s.previews, s.subtitles, s.markers, s.playback, s.activity}, health.RegistryOptions{
-		Raised: func(ctx context.Context, raised []health.OpenProblem) {
-			if err := s.activity.ProblemsRaised(ctx, raised); err != nil {
-				slog.WarnContext(ctx, "kivo: record problems raised", "err", err)
-			}
-		},
-	})
 
 	for _, t := range s.tasks() {
 		s.runner.Add(t)
@@ -270,7 +278,7 @@ func newServer(ctx context.Context, boot config.Bootstrap, logs *health.Logs, bu
 	s.api, err = api.New(api.Deps{
 		Users: s.users, Auth: s.auth, Activity: s.activity, Query: s.query, Playback: s.playback, Downloads: s.downloads,
 		Scan: s.scanner, Identify: s.identifier, Metadata: s.metadata, Userstate: s.userstate,
-		Catalog: s.catalog, Subtitles: s.subtitles, Markers: s.markers, Events: bus, Tasks: s.runner, Problems: s.problems, Logs: logs,
+		Catalog: s.catalog, Subtitles: s.subtitles, Markers: s.markers, Events: bus, Tasks: s.runner, Logs: logs,
 		Settings: s.settings, Discovery: s.discovery, Accelerators: s.ffmpeg, Version: version, Release: s.release, BasePath: boot.BasePath,
 	}, api.Options{TrustedProxies: boot.TrustedPrefixes(), Logger: slog.Default(), Web: web.Files()})
 	if err != nil {

@@ -60,7 +60,7 @@ func TestBudgets(t *testing.T) {
 	tests := append(gridCases(q, v, movies, shows, 20000, false), // deep is halfway through the movies
 		budgetCase{"home", homeBudget, true, func() error { _, _, err := q.Home(ctx, v); return err }},
 		budgetCase{"my list", browseBudget, true, func() error {
-			lists, err := q.Lists(ctx, v)
+			lists, err := q.Lists(ctx, v, false)
 			if err != nil {
 				return err
 			}
@@ -137,7 +137,7 @@ func gridCases(q *query.Service, v users.Viewer, movies, shows id.ID, deep int, 
 		sort  string
 		shows bool
 	}{{"title", "title", true}, {"added", "addedAt", false}, {"release", "releaseDate", false},
-		{"rating", "rating", true}, {"my rating", "myRating", true}, {"runtime", "runtimeMs", false},
+		{"rating", "rating", true}, {"runtime", "runtimeMs", false},
 		{"last played", "lastPlayedAt", true}, {"last episode added", "lastEpisodeAddedAt", true}}
 	later := query.GridOptions{Offset: 600}
 	for _, s := range sorts {
@@ -212,7 +212,7 @@ func smartCases(q *query.Service, v users.Viewer, smart []smartList, later time.
 	}
 	return append(tests,
 		budgetCase{smartHome, homeBudget, slices.Contains(held, smartHome), func() error { _, _, err := q.Home(ctx, v); return err }},
-		budgetCase{listsScreen, homeBudget, slices.Contains(held, listsScreen), func() error { _, err := q.CountedLists(ctx, v); return err }})
+		budgetCase{listsScreen, homeBudget, slices.Contains(held, listsScreen), func() error { _, err := q.Lists(ctx, v, true); return err }})
 }
 
 // timeBudgets times each read and fails for an enforced one whose p95 is

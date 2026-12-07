@@ -277,7 +277,7 @@ func imageRef(i *query.Image) *gen.ImageRef {
 	return &gen.ImageRef{ID: i.ID, Blurhash: opt(i.Blurhash), Width: opt(i.Width), Height: opt(i.Height)}
 }
 
-func bookSeries(s query.Series) gen.BookSeries {
+func bookSeries(s query.BookSeries) gen.BookSeries {
 	return gen.BookSeries{ID: s.ID, Name: s.Name, Items: summaries(s.Books)}
 }
 
@@ -323,14 +323,8 @@ func markerList(list []markers.Marker) []gen.Marker {
 // checks it.
 func parseSignIn(ctx context.Context, c *gen.SessionCreate) auth.SignInRequest {
 	r := auth.SignInRequest{
-		Username: c.Username, Password: c.Password, RemoteIP: requestOf(ctx).ip, Kind: auth.SessionKind(deref(c.Kind)),
-		Device: requestOf(ctx).device,
-	}
-	if c.Name != nil {
-		r.Name = *c.Name
-	}
-	if c.ClientID != nil {
-		r.ClientID = *c.ClientID
+		Username: c.Username, Password: c.Password, Name: deref(c.Name), ClientID: deref(c.ClientID),
+		RemoteIP: requestOf(ctx).ip, Kind: auth.SessionKind(deref(c.Kind)), Device: requestOf(ctx).device,
 	}
 	if r.ClientID == "" && r.Kind != auth.SessionApp {
 		r.ClientID = browserClientID(ctx)

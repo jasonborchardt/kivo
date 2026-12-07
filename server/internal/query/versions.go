@@ -5,8 +5,8 @@ package query
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"path"
-	"path/filepath"
 	"slices"
 	"strings"
 	"time"
@@ -49,46 +49,18 @@ type Chapter struct {
 type Part struct {
 	File        id.ID
 	Name        string // the file's name
-	Path        string // the last known path, for admins only
 	Size        int64
 	Duration    time.Duration
 	Container   string
 	Bitrate     int // bits per second
 	Unavailable bool
-	// Chapters are the chapters in an episode's or a movie's file, which
-	// its markers come from. Other kinds have none.
-	Chapters []Chapter
 }
 
-// Track is one track of a version's first part. Fields that don't apply to
-// its type are zero.
+// Track is one track of a version's first part.
 type Track struct {
-	ID                 id.ID
-	Type               string // video, audio or subtitle
-	Source             string // embedded, external (a subtitle file next to the video) or downloaded
-	Codec              string
-	Language           string
-	Title              string
-	Default            bool
-	Forced             bool
-	HearingImpaired    bool
-	Channels           int
-	ChannelLayout      string // as ffmpeg names it: "5.1(side)"
-	Width, Height      int
-	Range              string // sdr, hdr10 or hlg
-	DolbyVisionProfile int
-	Profile            string // as the codec names it: "Main 10"
-	Commentary         bool   // as the file marks it
-}
-
-// Media returns the track as a media.Track.
-func (t Track) Media() media.Track {
-	return media.Track{
-		Kind: media.TrackKind(t.Type), Codec: media.Codec(t.Codec), Language: t.Language, Title: t.Title,
-		Default: t.Default, Forced: t.Forced, HearingImpaired: t.HearingImpaired, Commentary: t.Commentary,
-		Width: t.Width, Height: t.Height, Range: media.DynamicRange(t.Range), DolbyVisionProfile: t.DolbyVisionProfile, Profile: t.Profile,
-		Channels: t.Channels, ChannelLayout: t.ChannelLayout,
-	}
+	ID     id.ID
+	Source string // embedded, external (a subtitle file next to the video) or downloaded
+	Media  media.Track
 }
 
 // shownVersion keeps the versions, joined as vw, that have no gone part. A
@@ -99,7 +71,7 @@ const shownVersion = `NOT EXISTS (SELECT 1 FROM media_file g WHERE g.version_id 
 // versionParts is every part of each shown version of the work. An
 // unreachable folder makes its part unavailable.
 var versionParts = stmt("VersionParts", `
-SELECT vw.version_id, coalesce(mv.edition, ''), f.id, r.library_id, r.path, f.rel_path,
+SELECT vw.version_id, coalesce(mv.edition, ''), f.id, r.library_id, f.rel_path,
   f.size, coalesce(f.container, ''), coalesce(f.duration_ms, 0),
   coalesce(f.bitrate, 0), r.reachable AS available,
   (SELECT count(*) FROM media_chapter ch WHERE ch.file_id = f.id) AS chapters
@@ -121,14 +93,7 @@ ORDER BY vw.version_id, f.part`)
 var versionTracks = stmt("VersionTracks", `
 SELECT p.version_id, t.id, t.source, t.type, t.codec, coalesce(t.language, ''),
   coalesce(t.title, ''), coalesce(t.is_default, 0), coalesce(t.forced, 0), coalesce(t.hearing_impaired, 0),
-  CAST(coalesce(json_extract(t.info, '$.channels'), 0) AS INTEGER),
-  CAST(coalesce(json_extract(t.info, '$.width'), 0) AS INTEGER),
-  CAST(coalesce(json_extract(t.info, '$.height'), 0) AS INTEGER),
-  CAST(coalesce(json_extract(t.info, '$.range'), '') AS TEXT),
-  CAST(coalesce(json_extract(t.info, '$.dolby_vision_profile'), 0) AS INTEGER),
-  CAST(coalesce(json_extract(t.info, '$.profile'), '') AS TEXT),
-  CAST(coalesce(json_extract(t.info, '$.channel_layout'), '') AS TEXT),
-  CAST(coalesce(json_extract(t.info, '$.commentary'), 0) AS INTEGER) <> 0
+  coalesce(t.info, '')
 FROM work w
 JOIN media_version_work vw ON vw.work_id = w.id
 JOIN media_file p ON p.version_id = vw.version_id AND p.part = 1
@@ -164,16 +129,11 @@ WHERE w.id = @work
   AND `+shownVersion+`
 ORDER BY vw.version_id, f.part, ch.idx`)
 
-// chapters fills in each version's chapters.
-//
-// A book's chapters go on the version's timeline, timed as playback times
-// them. Each part's own chapters are shifted by the length of the parts
-// before it. In a version of several parts, a part with no chapters becomes
-// one chapter that spans it, named after its file.
-//
-// An episode's or a movie's chapters go on each part as they are in its
-// file.
-func chapters(ctx context.Context, q querier, args []any, kind catalog.WorkKind, vs []Version) error {
+// chapters fills in each book version's chapters on the version's timeline,
+// timed as playback times them. Each part's own chapters are shifted by the
+// length of the parts before it. In a version of several parts, a part with
+// no chapters becomes one chapter that spans it, named after its file.
+func chapters(ctx context.Context, q querier, args []any, vs []Version) error {
 	type row struct {
 		version, file  id.ID
 		relPath        string
@@ -202,14 +162,6 @@ func chapters(ctx context.Context, q querier, args []any, kind catalog.WorkKind,
 			offset = 0
 		case r.file != rows[i-1].file:
 			offset += time.Duration(rows[i-1].durationMs) * time.Millisecond
-		}
-		if kind != catalog.KindBook {
-			if p := partOf(v, r.file); p != nil && r.startMs.Valid {
-				p.Chapters = append(p.Chapters, Chapter{
-					Start: time.Duration(r.startMs.Int64) * time.Millisecond, End: time.Duration(r.endMs.Int64) * time.Millisecond, Title: r.title.String,
-				})
-			}
-			continue
 		}
 		ms := func(n int64) time.Duration { return offset + time.Duration(n)*time.Millisecond }
 		switch {
@@ -251,32 +203,29 @@ func inOrder(vs []Version) {
 
 func (v Version) order() catalog.VersionOrder {
 	o := catalog.VersionOrder{Edition: v.Edition, Size: v.Size}
-	if i := slices.IndexFunc(v.Tracks, func(t Track) bool { return t.Type == "video" }); i >= 0 {
-		o.Height = v.Tracks[i].Height
+	if i := slices.IndexFunc(v.Tracks, func(t Track) bool { return t.Media.Kind == media.Video }); i >= 0 {
+		o.Height = v.Tracks[i].Media.Height
 	}
 	return o
 }
 
 // versions assembles each version from its parts and its first part's
 // tracks, both in version order.
-func versions(ctx context.Context, q querier, args []any, admin bool) ([]Version, error) {
+func versions(ctx context.Context, q querier, args []any) ([]Version, error) {
 	var out []Version
 	chapters := map[id.ID][]int{}
 	err := each(ctx, q, versionParts, args, func(r scanner) error {
 		var version, lib id.ID
-		var edition, folder, rel string
+		var edition, rel string
 		var durationMs int64
 		var available bool
 		var n int
 		var part Part
-		if err := r.Scan(&version, &edition, &part.File, &lib, &folder, &rel, &part.Size, &part.Container, &durationMs,
+		if err := r.Scan(&version, &edition, &part.File, &lib, &rel, &part.Size, &part.Container, &durationMs,
 			&part.Bitrate, &available, &n); err != nil {
 			return err
 		}
 		part.Name, part.Duration, part.Unavailable = path.Base(rel), time.Duration(durationMs)*time.Millisecond, !available
-		if admin {
-			part.Path = filepath.Join(folder, rel)
-		}
 		if len(out) == 0 || out[len(out)-1].ID != version {
 			out = append(out, Version{ID: version, Library: lib, Edition: edition})
 		}
@@ -303,10 +252,17 @@ func versions(ctx context.Context, q querier, args []any, admin bool) ([]Version
 	err = each(ctx, q, versionTracks, args, func(r scanner) error {
 		var version id.ID
 		var t Track
-		if err := r.Scan(&version, &t.ID, &t.Source, &t.Type, &t.Codec, &t.Language, &t.Title, &t.Default, &t.Forced, &t.HearingImpaired,
-			&t.Channels, &t.Width, &t.Height, &t.Range, &t.DolbyVisionProfile, &t.Profile, &t.ChannelLayout, &t.Commentary); err != nil {
+		var typ, codec, lang, title, info string
+		var isDefault, forced, hearingImpaired bool
+		if err := r.Scan(&version, &t.ID, &t.Source, &typ, &codec, &lang, &title, &isDefault, &forced, &hearingImpaired, &info); err != nil {
 			return err
 		}
+		if info != "" {
+			_ = json.Unmarshal([]byte(info), &t.Media)
+		}
+		t.Media.Kind, t.Media.Codec = media.TrackKind(typ), media.Codec(codec)
+		t.Media.Language, t.Media.Title = lang, title
+		t.Media.Default, t.Media.Forced, t.Media.HearingImpaired = isDefault, forced, hearingImpaired
 		for i < len(out) && out[i].ID != version {
 			i++
 		}

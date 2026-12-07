@@ -18,11 +18,10 @@ type Backend string
 
 // Backends.
 const (
-	Software     Backend = "software"
-	VAAPI        Backend = "vaapi"
-	QSV          Backend = "qsv"          // Intel Quick Sync Video
-	NVENC        Backend = "nvenc"        // NVIDIA
-	VideoToolbox Backend = "videotoolbox" // macOS, best effort
+	Software Backend = "software"
+	VAAPI    Backend = "vaapi"
+	QSV      Backend = "qsv"   // Intel Quick Sync Video
+	NVENC    Backend = "nvenc" // NVIDIA
 )
 
 // Caps is what passed the test on one accelerator, or on the CPU. For the

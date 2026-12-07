@@ -13,7 +13,6 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"os"
-	"path"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -21,6 +20,7 @@ import (
 
 	"github.com/mmcdole/kivo/internal/store"
 
+	"github.com/mmcdole/kivo/internal/activity"
 	"github.com/mmcdole/kivo/internal/catalog"
 	"github.com/mmcdole/kivo/internal/catalog/catalogtest"
 	"github.com/mmcdole/kivo/internal/config"
@@ -78,8 +78,6 @@ func (f *fixtures) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		file = "testdata/tmdb/" + strings.ReplaceAll(strings.TrimPrefix(r.URL.Path, "/3/"), "/", "_") + ".json"
-	case "raw.githubusercontent.com":
-		file = "testdata/animelists/" + path.Base(r.URL.Path)
 	case "api.audible.com":
 		file = "testdata/audible/search_" + strings.ReplaceAll(r.URL.Query().Get("title"), " ", "_") + ".json"
 	case "api.audnex.us":
@@ -213,15 +211,16 @@ func pngBytes(w, h int) []byte {
 
 // env is a service over a fresh database that answers from the fixtures.
 type env struct {
-	t       *testing.T
-	b       *catalogtest.Builder
-	s       *Service
-	fx      *fixtures
-	img     Imager
-	tasks   *fakeTasks
-	cfg     *config.Store
-	cache   string
-	uploads string // data/images
+	t        *testing.T
+	b        *catalogtest.Builder
+	s        *Service
+	fx       *fixtures
+	img      Imager
+	tasks    *fakeTasks
+	cfg      *config.Store
+	cache    string
+	uploads  string // data/images
+	problems []activity.Problem
 }
 
 func newEnv(t *testing.T) *env {
@@ -236,7 +235,10 @@ func newEnvWith(t *testing.T, img Imager) *env {
 		t.Fatal(err)
 	}
 	e := &env{t: t, b: b, fx: newFixtures(t), img: img, tasks: &fakeTasks{}, cfg: cfg, cache: t.TempDir(), uploads: t.TempDir()}
-	e.s = New(b.DB, Deps{Catalog: b.Catalog, Imager: img, Settings: cfg, Events: events.NewBus(), Tasks: e.tasks, CacheDir: e.cache, ImageDir: e.uploads}, Options{
+	e.s = New(b.DB, Deps{
+		Catalog: b.Catalog, Imager: img, Settings: cfg, Events: events.NewBus(), Tasks: e.tasks, CacheDir: e.cache, ImageDir: e.uploads,
+		Problems: func(_ context.Context, p activity.Problem) { e.problems = append(e.problems, p) },
+	}, Options{
 		Audible: true, TMDbKey: "tmdb-key",
 	})
 	e.s.fetcher.get = fixtureGetter{e.fx}
@@ -303,7 +305,7 @@ func catalogID(provider, kind, x string) catalog.ExternalID {
 // refresh runs a work's refresh.
 func (e *env) refresh(work id.ID) error {
 	e.t.Helper()
-	return e.s.refresh(ctx, work, Freshness{})
+	return e.s.refresh(ctx, work, freshness{})
 }
 
 func (e *env) mustRefresh(work id.ID) {

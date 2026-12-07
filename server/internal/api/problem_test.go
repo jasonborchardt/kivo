@@ -19,9 +19,9 @@ import (
 	"github.com/mmcdole/kivo/internal/auth"
 	"github.com/mmcdole/kivo/internal/catalog"
 	"github.com/mmcdole/kivo/internal/config"
+	"github.com/mmcdole/kivo/internal/disk"
 	"github.com/mmcdole/kivo/internal/egress"
 	"github.com/mmcdole/kivo/internal/events"
-	"github.com/mmcdole/kivo/internal/health"
 	"github.com/mmcdole/kivo/internal/id"
 	"github.com/mmcdole/kivo/internal/identify"
 	"github.com/mmcdole/kivo/internal/media"
@@ -29,7 +29,6 @@ import (
 	"github.com/mmcdole/kivo/internal/metadata"
 	"github.com/mmcdole/kivo/internal/playback"
 	"github.com/mmcdole/kivo/internal/query"
-	"github.com/mmcdole/kivo/internal/scan"
 	"github.com/mmcdole/kivo/internal/store"
 	"github.com/mmcdole/kivo/internal/subtitles"
 	"github.com/mmcdole/kivo/internal/tasks"
@@ -93,9 +92,6 @@ var errorProblems = []struct {
 	{"identify.ErrNotMatchable", identify.ErrNotMatchable, 409, "kindMismatch"},
 	{"identify.ErrBookMatch", identify.ErrBookMatch, 400, "invalidRequest"},
 
-	{"scan.ErrRelativePath", scan.ErrRelativePath, 400, "invalidRequest"},
-	{"scan.ErrUnreadable", scan.ErrUnreadable, 400, "invalidRequest"},
-
 	{"metadata.ErrNotFound", metadata.ErrNotFound, 404, "notFound"},
 	{"metadata.ErrUnavailable", metadata.ErrUnavailable, 503, "providerUnavailable"},
 	{"metadata.ErrBadImage", metadata.ErrBadImage, 400, "invalidRequest"},
@@ -144,7 +140,7 @@ var errorProblems = []struct {
 	{"egress.ErrRefused", egress.ErrRefused, 500, "internal"},
 	{"egress.ErrTooLarge", egress.ErrTooLarge, 500, "internal"},
 	{"id.ErrInvalid", id.ErrInvalid, 500, "internal"},
-	{"health.ErrDiskFull", health.ErrDiskFull, 500, "internal"},
+	{"disk.ErrFull", disk.ErrFull, 500, "internal"},
 	{"subtitles.ErrUnextractable", subtitles.ErrUnextractable, 500, "internal"},
 }
 

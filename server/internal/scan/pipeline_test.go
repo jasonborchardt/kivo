@@ -161,7 +161,7 @@ func TestAudiobookPipeline(t *testing.T) {
 		len(b.Series) != 1 || b.Series[0].Position != "1" {
 		t.Errorf("Leviathan Wakes: %+v", *b)
 	}
-	series, err := p.q.Series(ctx, p.admin, lev.Summary.Book.Series[0].ID)
+	series, err := p.q.BookSeries(ctx, p.admin, lev.Summary.Book.Series[0].ID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -183,8 +183,9 @@ func TestAudiobookPipeline(t *testing.T) {
 	}
 
 	heir := detail("Heir of Novron")
-	if len(heir.Versions) != 1 || len(heir.Versions[0].Parts) != 2 || !strings.Contains(heir.Versions[0].Parts[0].Path, "/CD1/") {
-		t.Errorf("Heir of Novron: %+v", heir.Versions)
+	if heirFiles, err := p.q.WorkFiles(ctx, p.admin, heir.Summary.ID); err != nil || len(heir.Versions) != 1 || len(heir.Versions[0].Parts) != 2 ||
+		len(heirFiles) != 2 || !strings.Contains(heirFiles[0].Path, "/CD1/") {
+		t.Errorf("Heir of Novron: %+v %+v %v", heir.Versions, heirFiles, err)
 	}
 	if d := detail("101 Dalmatians"); len(d.Summary.Book.Series) != 1 || d.Summary.Book.Series[0].Position != "" {
 		t.Errorf("101 Dalmatians: %+v", *d.Summary.Book)
@@ -384,7 +385,6 @@ func settle(t *testing.T, dir string) {
 type discard struct{}
 
 func (discard) Enqueue(string, ...id.ID)                                          {}
-func (discard) EnqueueFor(id.ID, string, ...id.ID)                                {}
 func (discard) Placed(context.Context, *store.Tx, catalog.Library, []id.ID) error { return nil }
 
 // noPreviews and noSubtitles drop what a probe asks of previews and

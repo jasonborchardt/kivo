@@ -15,18 +15,20 @@ import (
 )
 
 // authorize checks a media request. The play must exist and not be
-// expired, the session or API key that started it must still be valid, and
-// its owner, rebuilt from current permissions, must still see the work.
-// So signing the session out, revoking the key, disabling the owner, or
-// removing a grant takes effect at the next request.
+// expired (or be a dormant direct-file play within dormantTimeout), the
+// session or API key that started it must still be valid, and its owner,
+// rebuilt from current permissions, must still see the work. So signing
+// the session out, revoking the key, disabling the owner, or removing a
+// grant takes effect at the next request. Waking a dormant play enforces
+// the user's stream limit.
 func (s *Service) authorize(ctx context.Context, sid id.ID) (*play, error) {
+	now := time.Now()
 	s.mu.Lock()
-	pl := s.plays[sid]
-	if pl == nil || s.expiredLocked(pl, time.Now()) {
-		s.mu.Unlock()
+	pl, wake := s.lookupLocked(sid, now)
+	s.mu.Unlock()
+	if pl == nil {
 		return nil, ErrNoPlay
 	}
-	s.mu.Unlock()
 	if alive, err := s.deps.Auth.Alive(ctx, pl.caller); err != nil || !alive {
 		return nil, ErrNoPlay
 	}
@@ -37,9 +39,22 @@ func (s *Service) authorize(ctx context.Context, sid id.ID) (*play, error) {
 	if ok, err := s.visible(ctx, v, pl.work); err != nil || !ok {
 		return nil, ErrNoPlay
 	}
-	s.mu.Lock()
-	pl.seen = time.Now()
-	s.mu.Unlock()
+	if !wake {
+		s.mu.Lock()
+		if s.plays[sid] == pl {
+			pl.seen = time.Now()
+			s.mu.Unlock()
+			return pl, nil
+		}
+		wake = s.dormant[sid] == pl
+		s.mu.Unlock()
+		if !wake {
+			return nil, ErrNoPlay
+		}
+	}
+	if err := s.wake(ctx, pl, false); err != nil {
+		return nil, err
+	}
 	return pl, nil
 }
 
@@ -160,31 +175,30 @@ type manifest struct {
 
 // Preview returns a play's scrub-preview manifest (PreviewManifest) or one
 // of its sheets, once they're made. Only single-file versions have
-// previews. Previews that aren't made yet return ErrNotFound. found is
-// false for a name that's neither the manifest nor a sheet.
-func (s *Service) Preview(ctx context.Context, sid id.ID, name string) (m Media, found bool, err error) {
+// previews. Missing previews or unknown names return ErrNotFound.
+func (s *Service) Preview(ctx context.Context, sid id.ID, name string) (Media, error) {
 	pl, err := s.authorize(ctx, sid)
 	if err != nil {
-		return Media{}, false, err
+		return Media{}, err
 	}
 	if len(pl.files) != 1 {
-		return Media{}, false, fmt.Errorf("%w: preview %s", ErrNotFound, name)
+		return Media{}, fmt.Errorf("%w: preview %s", ErrNotFound, name)
 	}
 	p, dir, ok := s.deps.Previews.Previews(ctx, pl.files[0].ID)
 	if !ok {
-		return Media{}, false, fmt.Errorf("%w: preview %s", ErrNotFound, name)
+		return Media{}, fmt.Errorf("%w: preview %s", ErrNotFound, name)
 	}
 	if name == PreviewManifest {
 		b, err := json.Marshal(manifest{
 			Columns: p.Columns, Height: p.Height, IntervalMs: int(p.Interval.Milliseconds()), Rows: p.Rows, Sheets: p.SheetNames(), Width: p.Width,
 		})
 		if err != nil {
-			return Media{}, false, err
+			return Media{}, err
 		}
-		return Media{Data: b, Type: "application/json"}, true, nil
+		return Media{Data: b, Type: "application/json"}, nil
 	}
 	if !slices.Contains(p.SheetNames(), name) {
-		return Media{}, false, nil
+		return Media{}, fmt.Errorf("%w: preview %s", ErrNotFound, name)
 	}
-	return Media{Path: filepath.Join(dir, name), Type: "image/webp"}, true, nil
+	return Media{Path: filepath.Join(dir, name), Type: "image/webp"}, nil
 }

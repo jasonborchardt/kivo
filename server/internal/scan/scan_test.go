@@ -16,10 +16,10 @@ import (
 
 	"github.com/fsnotify/fsnotify"
 
+	"github.com/mmcdole/kivo/internal/activity"
 	"github.com/mmcdole/kivo/internal/catalog"
 	"github.com/mmcdole/kivo/internal/catalog/catalogtest"
 	"github.com/mmcdole/kivo/internal/config"
-	"github.com/mmcdole/kivo/internal/health"
 	"github.com/mmcdole/kivo/internal/id"
 	"github.com/mmcdole/kivo/internal/media"
 	"github.com/mmcdole/kivo/internal/previews"
@@ -113,7 +113,7 @@ func TestUnchangedRescanListsAndOpensNothing(t *testing.T) {
 	}
 
 	// An admin's full walk lists everything again.
-	if err := h.s.ScanLibraryFullWalk(ctx, l.ID); err != nil {
+	if err := h.s.ScanLibrary(ctx, l.ID, true); err != nil {
 		t.Fatal(err)
 	}
 	fsys.resetCounts()
@@ -147,9 +147,10 @@ func TestUnreachableFolderChangesNothing(t *testing.T) {
 		if r, _ := h.b.Catalog.Folder(ctx, a); r.Reachable {
 			t.Errorf("%s: folder still reachable", name)
 		}
-		if len(h.s.Health(ctx)) == 0 {
+		if len(h.problems) == 0 {
 			t.Errorf("%s: no health problem", name)
 		}
+		h.problems = nil
 		h.down["/a"], h.folders["/a"] = false, saved
 	}
 
@@ -160,8 +161,8 @@ func TestUnreachableFolderChangesNothing(t *testing.T) {
 		t.Fatal("the reachable folder didn't scan")
 	}
 	h.mustScan(a)
-	if r, _ := h.b.Catalog.Folder(ctx, a); !r.Reachable || len(h.s.Health(ctx)) != 0 {
-		t.Fatalf("a recovered folder: %+v, problems %v", r, h.s.Health(ctx))
+	if r, _ := h.b.Catalog.Folder(ctx, a); !r.Reachable || len(h.problems) != 0 {
+		t.Fatalf("a recovered folder: %+v, problems %v", r, h.problems)
 	}
 }
 
@@ -541,7 +542,7 @@ func TestProbeAsksForExtractedSubtitles(t *testing.T) {
 	h := newHarness(t)
 	subs := subtitles.New(h.b.DB, subtitles.Deps{
 		Catalog: h.b.Catalog, Settings: h.settings, Media: noMedia{}, Tasks: h.tasks, CacheDir: t.TempDir(), SubtitleDir: t.TempDir(),
-	}, subtitles.Options{})
+	})
 	h.s.deps.Subtitles = subs
 	h.prob.subtitles = map[string][]media.Track{
 		"anime.mkv": {{Index: 2, Kind: media.Subtitle, Codec: "subrip"}, {Index: 3, Kind: media.Subtitle, Codec: "ass"}},
@@ -630,7 +631,7 @@ func TestFullWalkReidentifiesUnmatched(t *testing.T) {
 	if p := h.unidentified(folder); len(p) != 0 {
 		t.Fatalf("an ordinary scan sent back %v", p)
 	}
-	if err := h.s.ScanLibraryFullWalk(ctx, l.ID); err != nil {
+	if err := h.s.ScanLibrary(ctx, l.ID, true); err != nil {
 		t.Fatal(err)
 	}
 	h.mustScan(folder)
@@ -1322,19 +1323,20 @@ func TestSymlinkedDirectoriesAreWalkedOnce(t *testing.T) {
 	if want := []string{"Dune (2021)/Dune.mkv", "Linked/Heat (1995)/Heat.mkv"}; !slices.Equal(paths, want) {
 		t.Fatalf("catalogued %v, want %v", paths, want)
 	}
-	if !slices.ContainsFunc(h.s.Health(ctx), func(p health.Problem) bool { return p.Code == "symlinkSkipped" }) {
+	if !slices.ContainsFunc(h.problems, func(p activity.Problem) bool { return p.Code == "symlinkSkipped" }) {
 		t.Fatal("the link leaving the folder wasn't reported")
 	}
+	h.problems = nil
 
 	if err := os.Remove(filepath.Join(dir, "Elsewhere")); err != nil {
 		t.Fatal(err)
 	}
-	if err := h.s.ScanLibraryFullWalk(ctx, l.ID); err != nil {
+	if err := h.s.ScanLibrary(ctx, l.ID, true); err != nil {
 		t.Fatal(err)
 	}
 	h.mustScan(folder)
-	if len(h.s.Health(ctx)) != 0 {
-		t.Fatalf("after a clean full walk: %v", h.s.Health(ctx))
+	if len(h.problems) != 0 {
+		t.Fatalf("after a clean full walk: %v", h.problems)
 	}
 }
 
@@ -1478,7 +1480,7 @@ func TestRequestDirScansOnlyThatDirectory(t *testing.T) {
 		t.Fatalf("left to probe %v; want A's new file probed", got)
 	}
 
-	if err := h.s.ScanLibrary(ctx, l.ID); err != nil {
+	if err := h.s.ScanLibrary(ctx, l.ID, false); err != nil {
 		t.Fatal(err)
 	}
 	h.scanLibrary(l.ID)

@@ -8,12 +8,12 @@ import (
 	"path/filepath"
 	"time"
 
+	"github.com/mmcdole/kivo/internal/activity"
 	"github.com/mmcdole/kivo/internal/catalog"
 	"github.com/mmcdole/kivo/internal/config"
 	"github.com/mmcdole/kivo/internal/egress"
 	"github.com/mmcdole/kivo/internal/events"
 	"github.com/mmcdole/kivo/internal/fault"
-	"github.com/mmcdole/kivo/internal/health"
 	"github.com/mmcdole/kivo/internal/id"
 	"github.com/mmcdole/kivo/internal/media"
 	"github.com/mmcdole/kivo/internal/metadata/dbq"
@@ -34,9 +34,8 @@ type Service struct {
 	imageCache string // cache/images
 
 	fetcher *fetcher
-	video   VideoProvider
-	books   BookProvider // nil when there is no book provider
-	anime   AnimeMapping
+	video   *tmdb
+	books   *audible // nil when Audible is off
 }
 
 // Deps are the service's collaborators and folders.
@@ -48,19 +47,13 @@ type Deps struct {
 	Tasks    tasks.Enqueuer
 	CacheDir string // the server's cache directory; artwork goes in its images folder
 	ImageDir string // data/images, where uploaded artwork's originals are kept
+	Problems activity.ProblemSink
 }
 
 // Options configures the providers.
 type Options struct {
 	Audible bool   // also describe books from Audible; otherwise only from their files
 	TMDbKey string // replaces the built-in TMDb key when set
-
-	// Video, Books and Anime replace TMDb, Audible and the Anime-Lists
-	// mapping. A nil one keeps the default. Books is used whether or not
-	// Audible is set. Their answers bypass the fetch pipeline.
-	Video VideoProvider
-	Books BookProvider
-	Anime AnimeMapping
 }
 
 // Imager re-encodes artwork. media's ffmpeg runner implements it.
@@ -70,21 +63,15 @@ type Imager interface {
 
 // New returns the service.
 func New(db *store.DB, d Deps, opt Options) *Service {
-	f := newFetcher(db, egress.New())
+	f := newFetcher(db, egress.New(), d.Problems)
 	s := &Service{
 		db: db, q: dbq.New(db.Reader()), deps: d,
 		imageCache: filepath.Join(d.CacheDir, "images"),
 		fetcher:    f,
 	}
-	s.video, s.books, s.anime = opt.Video, opt.Books, opt.Anime
-	if s.video == nil {
-		s.video = newTMDb(f, opt.TMDbKey)
-	}
-	if s.books == nil && opt.Audible {
+	s.video = newTMDb(f, opt.TMDbKey)
+	if opt.Audible {
 		s.books = newAudible(f)
-	}
-	if s.anime == nil {
-		s.anime = newAnimeLists(f)
 	}
 	return s
 }
@@ -117,22 +104,15 @@ func (s *Service) Tasks() []tasks.Task {
 	}
 }
 
-// Health implements health.Reporter. It reports providers that are down or
-// have refused our key.
-func (s *Service) Health(context.Context) []health.Problem {
-	return s.fetcher.health()
-}
-
-// The provider names used in external IDs, the cache and health problems.
+// The provider names used in external IDs, the cache and activity problems.
 // An external ID's kind is the catalog work kind it names.
 const (
-	provTMDb       = "tmdb"
-	provIMDb       = "imdb"
-	provTVDB       = "tvdb"
-	provAudible    = "audible"
-	provAudnexus   = "audnexus"
-	provAnimeLists = "animelists"
-	provYouTube    = "youtube"
+	provTMDb     = "tmdb"
+	provIMDb     = "imdb"
+	provTVDB     = "tvdb"
+	provAudible  = "audible"
+	provAudnexus = "audnexus"
+	provYouTube  = "youtube"
 )
 
 // Query is what identify searches for.
@@ -194,7 +174,7 @@ func (s *Service) SearchSeries(ctx context.Context, q Query) ([]Match, error) {
 
 // search backs SearchMovies and SearchSeries.
 func (s *Service) search(ctx context.Context, kind catalog.WorkKind, q Query) ([]Match, error) {
-	return s.video.Search(ctx, kind, q, s.language(q.Language))
+	return s.video.search(ctx, kind, q, s.language(q.Language))
 }
 
 // Resolve looks up a movie or series by an ID from a path, a hint file or
@@ -202,7 +182,7 @@ func (s *Service) search(ctx context.Context, kind catalog.WorkKind, q Query) ([
 // (TMDb finds IMDb and TVDB IDs). The match always carries the provider's
 // own ID. lang is the library's metadata language; empty is the server's.
 func (s *Service) Resolve(ctx context.Context, x catalog.ExternalID, lang string) (Match, error) {
-	return s.video.Resolve(ctx, x, s.language(lang))
+	return s.video.resolve(ctx, x, s.language(lang))
 }
 
 // Episodes lists a series' episodes in the given ordering. series must be
@@ -212,7 +192,7 @@ func (s *Service) Resolve(ctx context.Context, x catalog.ExternalID, lang string
 // when an episode is missing. lang is the library's metadata language; empty
 // means the server's.
 func (s *Service) Episodes(ctx context.Context, series catalog.ExternalID, o Ordering, lang string, maxAge time.Duration) ([]Episode, error) {
-	return s.video.Episodes(ctx, series, o, s.language(lang), Freshness{MaxAge: maxAge})
+	return s.video.episodes(ctx, series, o, s.language(lang), freshness{MaxAge: maxAge})
 }
 
 // EpisodeGroups returns the IDs of a series' episode groups. These are the
@@ -220,7 +200,7 @@ func (s *Service) Episodes(ctx context.Context, series catalog.ExternalID, o Ord
 // provider's series ID. The groups are fetched in lang, as a refresh fetches
 // them; empty lang means the server's metadata language.
 func (s *Service) EpisodeGroups(ctx context.Context, series catalog.ExternalID, lang string) ([]string, error) {
-	return s.video.EpisodeGroups(ctx, series, s.language(lang))
+	return s.video.episodeGroups(ctx, series, s.language(lang))
 }
 
 // language returns lang, a library's metadata language, or the server's

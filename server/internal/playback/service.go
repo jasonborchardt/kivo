@@ -30,15 +30,14 @@ type Service struct {
 	db      *store.DB
 	created time.Time
 
-	// mu guards plays and the fields of each play that heartbeats and media
-	// requests update, stopped, reserved, starting, seeks and seekTime.
+	// mu guards plays, dormant, and the fields of each play that heartbeats
+	// and media requests update, stopped, reserved and starting.
 	mu       sync.Mutex
 	plays    map[id.ID]*play
+	dormant  map[id.ID]*play       // idle direct-file plays kept past playTimeout so paused players can resume
 	stopped  map[id.ID]stoppedPlay // plays an admin stopped, kept for a while so their players learn of it
 	reserved int                   // video transcodes held for plays still starting
 	starting map[id.ID]int         // streams held for plays still starting, per user
-	seeks    int                   // number of seeks clients have timed
-	seekTime time.Duration         // total time to the first frame across those seeks
 }
 
 // Deps are the collaborators of plays and downloads.
@@ -78,6 +77,7 @@ func New(db *store.DB, d Deps) *Service {
 	return &Service{
 		planner: &planner{deps: d}, db: db, created: time.Now(),
 		plays:    map[id.ID]*play{},
+		dormant:  map[id.ID]*play{},
 		stopped:  map[id.ID]stoppedPlay{},
 		starting: map[id.ID]int{},
 	}
