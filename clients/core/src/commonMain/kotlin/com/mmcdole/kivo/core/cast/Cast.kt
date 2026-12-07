@@ -1,12 +1,9 @@
 package com.mmcdole.kivo.core.cast
 
 import com.mmcdole.kivo.api.models.CastToken
-import com.mmcdole.kivo.api.models.CastTokenCreate
 import com.mmcdole.kivo.api.models.DialogueBoost
 import com.mmcdole.kivo.api.models.PlayTrack
 import com.mmcdole.kivo.api.models.QualityRequest
-import com.mmcdole.kivo.api.result
-import com.mmcdole.kivo.core.auth.ServerConnection
 import com.mmcdole.kivo.core.kivoJson
 import com.mmcdole.kivo.core.player.SUBTITLES_OFF
 import com.mmcdole.kivo.core.player.UpNext
@@ -88,27 +85,6 @@ internal fun castLoad(token: CastToken, request: CastRequest): CastLoad {
     )
 }
 
-/**
- * The server side of casting for a signed-in app: cast tokens for a
- * receiver, made fresh for each LOAD and for a sender that reconnects.
- */
-internal class CastSender(private val connection: ServerConnection) {
-    /** A cast token for the Web Receiver on the Cast device [receiverName], such as "Living Room TV". */
-    suspend fun token(receiverName: String): CastToken =
-        connection.sessions.createCastToken(CastTokenCreate(receiverName.take(RECEIVER_NAME_MAX), RECEIVER_WEB)).result()
-
-    /** The LOAD for [request] on [receiverName], with a new cast token. */
-    suspend fun load(receiverName: String, request: CastRequest): CastLoad = castLoad(token(receiverName), request)
-
-    /** `kivo.token` with a new cast token, which a sender that reconnects sends so the receiver plays on. */
-    suspend fun tokenMessage(receiverName: String): String = CastMessages.token(token(receiverName).token)
-
-    private companion object {
-        const val RECEIVER_WEB = "web"
-        const val RECEIVER_NAME_MAX = 100
-    }
-}
-
 /** The messages senders send the receiver on [CAST_NAMESPACE], as JSON. */
 internal object CastMessages {
     /** Another audio track, a subtitle track or [SUBTITLES_OFF], or both; the receiver starts a new play where it must. */
@@ -178,15 +154,15 @@ data class CastStatus(
     /** Whether the receiver can't reach the server, which it keeps trying. */
     val unreachable: Boolean get() = error == ERROR_UNREACHABLE
 
-    companion object {
-        internal const val ERROR_UNREACHABLE = "serverUnreachable"
+    internal companion object {
+        private const val ERROR_UNREACHABLE = "serverUnreachable"
 
         /**
          * The receiver's status in [json]: a `kivo.status` message, a media
          * status' custom data (`{"status": {…}}`), or the status itself; null
          * when it holds none.
          */
-        internal fun parseOrNull(json: String): CastStatus? {
+        fun parseOrNull(json: String): CastStatus? {
             val element = runCatching { kivoJson.parseToJsonElement(json) }.getOrNull() as? JsonObject ?: return null
             val status: JsonElement = (element["status"] as? JsonObject) ?: element
             val wire = runCatching { kivoJson.decodeFromJsonElement(WireStatus.serializer(), status.jsonObject) }.getOrNull() ?: return null

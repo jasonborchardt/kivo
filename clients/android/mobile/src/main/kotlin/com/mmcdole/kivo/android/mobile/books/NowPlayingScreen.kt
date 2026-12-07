@@ -89,14 +89,14 @@ import com.mmcdole.kivo.android.mobile.theme.LocalKivo
 import com.mmcdole.kivo.android.mobile.theme.space
 import com.mmcdole.kivo.android.mobile.ui.Artwork
 import com.mmcdole.kivo.api.models.Chapter
-import com.mmcdole.kivo.core.books.BookPlayerModel
+import com.mmcdole.kivo.core.session.BookPlayerModel
 import com.mmcdole.kivo.core.books.BookProgress
 import com.mmcdole.kivo.core.books.SleepChoice
 import com.mmcdole.kivo.core.books.SleepState
 import com.mmcdole.kivo.core.display.Display
 import com.mmcdole.kivo.core.display.clock
 import com.mmcdole.kivo.core.display.runtime
-import com.mmcdole.kivo.core.play.failure
+import com.mmcdole.kivo.core.player.failure
 
 /**
  * Now Playing, over the app: the large cover, the title and "Author · read

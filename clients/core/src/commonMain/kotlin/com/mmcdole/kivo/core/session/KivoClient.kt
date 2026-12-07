@@ -4,6 +4,7 @@ import com.mmcdole.kivo.api.models.ServerInfo
 import com.mmcdole.kivo.api.result
 import com.mmcdole.kivo.core.Compatibility
 import com.mmcdole.kivo.core.RequestProblem
+import com.mmcdole.kivo.core.compatibility
 import com.mmcdole.kivo.core.auth.ClientId
 import com.mmcdole.kivo.core.auth.LinkState
 import com.mmcdole.kivo.core.auth.NetworkEpoch
@@ -18,20 +19,17 @@ import com.mmcdole.kivo.core.data.SavedGrids
 import com.mmcdole.kivo.core.discovery.Discovery
 import com.mmcdole.kivo.core.discovery.FoundAddress
 import com.mmcdole.kivo.core.discovery.FoundServer
-
 import com.mmcdole.kivo.core.discovery.serviceUrl
 import com.mmcdole.kivo.core.downloads.Downloads
 import com.mmcdole.kivo.core.downloads.NetworkPath
 import com.mmcdole.kivo.core.downloads.TransferEvent
 import com.mmcdole.kivo.core.downloads.db.DownloadDatabase
-import com.mmcdole.kivo.core.play.Bandwidth
 import com.mmcdole.kivo.core.player.Autoplay
 import com.mmcdole.kivo.core.quietly
 import com.mmcdole.kivo.core.settings.DeviceSettings
 import com.mmcdole.kivo.core.settings.DeviceSettingsStore
 import com.mmcdole.kivo.core.settings.DownloadQuality
 import com.mmcdole.kivo.core.settings.Quality
-
 import io.ktor.client.engine.HttpClientEngine
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -60,8 +58,8 @@ import kotlin.time.Duration.Companion.milliseconds
 /**
  * The core as an app holds it, one for the app's life, on the [device] it
  * runs on: where the app is ([state]), the servers it has signed in to and
- * signing in to one, this device's settings, its downloads and display
- * tables. Each server it opens is a [KivoSession].
+ * signing in to one, this device's settings, and its downloads. Each server
+ * it opens is a [KivoSession].
  *
  * What it gives the apps keeps to what SKIE bridges safely: every suspend
  * function declares `@Throws`, so a failure reaches Swift as an error rather
@@ -147,7 +145,6 @@ class KivoClient internal constructor(
         if (online) networkChanges.tryEmit(Unit)
     }
 
-
     /**
      * A server the platform's DNS-SD browser resolved: at the first of
      * [hosts] on [port] whose `GET /api/v1/server` answers with the [id] its
@@ -172,7 +169,7 @@ class KivoClient internal constructor(
      * sign-in, and again as the person tries again.
      */
     fun compatibility(info: ServerInfo): Compatibility =
-        Compatibility.of(info.version, info.minAppVersion, device.identity.appVersion)
+        compatibility(info.version, info.minAppVersion, device.identity.appVersion)
 
     private val mutableState = MutableStateFlow<AppState>(AppState.Starting)
 
@@ -199,13 +196,7 @@ class KivoClient internal constructor(
         if (started) return
         started = true
         open {
-            val saved = try {
-                lastSignedIn()
-            } catch (e: CancellationException) {
-                throw e
-            } catch (_: Exception) {
-                null
-            }
+            val saved = quietly { lastSignedIn() }
             if (saved == null) mutableState.value = AppState.SignedOut(null) else enter(saved)
         }
     }
@@ -261,7 +252,7 @@ class KivoClient internal constructor(
     private suspend fun enter(server: SavedServer) {
         // Whether the device keeps downloads of it: then it opens whether it answers or not.
         var kept = false
-        val session = try {
+        val session = quietly {
             kept = downloads?.has(server.id) == true
             var session = restore(server)
             // The network may still be waking as the app starts, so it's only unreachable once it's stayed so,
@@ -274,9 +265,7 @@ class KivoClient internal constructor(
                 }
             }
             session
-        } catch (e: CancellationException) {
-            throw e
-        } catch (_: Exception) {
+        } ?: run {
             mutableState.value = AppState.SignedOut(server)
             return
         }
@@ -329,7 +318,6 @@ class KivoClient internal constructor(
     suspend fun savedServers(): List<SavedServer> = servers.first()
 
     /** The last server signed in to that this device still holds a session for; null when there's none. */
-    @Throws(Exception::class)
     internal suspend fun lastSignedIn(): SavedServer? =
         savedServers().lastOrNull { ServerConnection.holdsSession(device.secureStore, it.id) }
 
@@ -344,13 +332,18 @@ class KivoClient internal constructor(
     suspend fun restore(server: SavedServer): KivoSession {
         val addresses = server.addresses.filterNot(::isLinkLocal).ifEmpty { server.addresses }
         val connection = connection(server.id, addresses.first(), addresses)
-        connection.restore()
-        val found = connection.reach()?.let { (at, info) -> FoundServer(at, info) }
-        val saved = if (found != null && connection.signedIn.value) save(connection, found.info) else server
-        savedGrids.load()
-        val session = KivoSession(saved, connection, this, found?.info)
-        if (found == null) connection.reachability.unanswered()
-        return session
+        return try {
+            connection.restore()
+            val found = connection.reach()?.let { (at, info) -> FoundServer(at, info) }
+            val saved = if (found != null && connection.signedIn.value) save(connection, found.info) else server
+            savedGrids.load()
+            KivoSession(saved, connection, this, found?.info).also {
+                if (found == null) connection.reachability.unanswered()
+            }
+        } catch (t: Throwable) {
+            connection.close()
+            throw t
+        }
     }
 
     /**
@@ -360,8 +353,13 @@ class KivoClient internal constructor(
     @Throws(Exception::class)
     suspend fun signIn(found: FoundServer, username: String, password: String, name: String): KivoSession {
         val connection = connection(found.info.id, found.baseUrl)
-        SignIn(connection, name, clientId()).withPassword(username, password)
-        return session(found, connection)
+        return try {
+            SignIn(connection, name, clientId()).withPassword(username, password)
+            session(found, connection)
+        } catch (t: Throwable) {
+            connection.close()
+            throw t
+        }
     }
 
     /**
@@ -374,25 +372,34 @@ class KivoClient internal constructor(
      */
     fun signInByLink(found: FoundServer, name: String): Flow<LinkProgress> = flow {
         val connection = connection(found.info.id, found.baseUrl)
-        val signIn = SignIn(connection, name, clientId())
-        var declined = false
-        var again = true
-        while (again) {
-            again = false
-            signIn.link().collect { state ->
-                when (state) {
-                    is LinkState.Waiting -> emit(LinkProgress.Waiting(state.code, state.linkUrl, declined))
-                    is LinkState.SignedIn -> emit(LinkProgress.SignedIn(session(found, connection)))
-                    LinkState.Denied -> {
-                        declined = true
-                        again = true
-                    }
-                    LinkState.Expired -> {
-                        declined = false
-                        again = true
+        var handedOff = false
+        try {
+            val signIn = SignIn(connection, name, clientId())
+            var declined = false
+            var again = true
+            while (again) {
+                again = false
+                signIn.link().collect { state ->
+                    when (state) {
+                        is LinkState.Waiting -> emit(LinkProgress.Waiting(state.code, state.linkUrl, declined))
+                        is LinkState.SignedIn -> {
+                            val session = session(found, connection)
+                            handedOff = true
+                            emit(LinkProgress.SignedIn(session))
+                        }
+                        LinkState.Denied -> {
+                            declined = true
+                            again = true
+                        }
+                        LinkState.Expired -> {
+                            declined = false
+                            again = true
+                        }
                     }
                 }
             }
+        } finally {
+            if (!handedOff) connection.close()
         }
     }.catch { e ->
         if (e is CancellationException) throw e
@@ -418,13 +425,7 @@ class KivoClient internal constructor(
      * [otherwise] says it is.
      */
     private suspend fun save(connection: ServerConnection, otherwise: ServerInfo): SavedServer {
-        val info = try {
-            connection.setup.getServer().result()
-        } catch (e: CancellationException) {
-            throw e
-        } catch (_: Exception) {
-            otherwise
-        }
+        val info = quietly { connection.setup.getServer().result() } ?: otherwise
         val saved = SavedServer(info, connection.baseUrl)
         serverList.save(saved)
         connection.address.remember(saved.addresses)

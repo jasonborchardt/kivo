@@ -20,20 +20,19 @@ class ArchTest {
      */
     private val mayImport = mapOf(
         "" to setOf(),
-        "player" to setOf(""),
+        "player" to setOf("", "display"),
         "caps" to setOf(),
         "auth" to setOf(""),
         "live" to setOf("", "auth"),
-        "discovery" to setOf("auth"),
-        "settings" to setOf("auth", "caps", "live"),
+        "discovery" to setOf("", "auth"),
+        "settings" to setOf("caps"),
         "display" to setOf("", "settings"),
-        "play" to setOf("", "auth", "display", "player"),
-        "cast" to setOf("", "auth", "player"),
-        "data" to setOf("", "auth", "display", "live"),
-        "downloads" to setOf("", "auth", "display", "live", "play", "player", "settings"),
-        "books" to setOf("auth", "downloads", "play", "player", "settings"),
+        "cast" to setOf("", "player"),
+        "data" to setOf("", "display"),
+        "downloads" to setOf("", "auth", "display", "live", "player", "settings"),
+        "books" to setOf("player"),
         "session" to setOf(
-            "", "auth", "books", "caps", "cast", "data", "discovery", "downloads", "live", "play", "player",
+            "", "auth", "books", "caps", "cast", "data", "discovery", "downloads", "live", "player",
             "settings",
         ),
         "apple" to setOf("auth", "caps", "downloads", "session"),
@@ -43,7 +42,7 @@ class ArchTest {
      * Packages that hold rules and words over values the caller has, so they
      * reach no server: no HTTP client, generated API or server connection.
      */
-    private val offline = setOf("player", "caps", "display")
+    private val offline = setOf("player", "caps", "display", "cast", "books", "settings", "data")
 
     /** Imports that mean reaching the server. */
     private val network = listOf(
@@ -55,21 +54,15 @@ class ArchTest {
     )
 
     /**
-     * Network imports an offline package still has, each as "file: import".
-     * The list is exact, so it only shrinks.
-     */
-    private val offlineExceptions = setOf<String>()
-
-    /**
      * The wiring a session puts together, which the apps reach only through
      * [com.mmcdole.kivo.core.session.KivoSession] and
      * [com.mmcdole.kivo.core.session.KivoClient], so no app can build its own
-     * copy of the session: these, and every repository, are internal.
+     * copy of the session: these are internal.
      */
     private val wiring = setOf(
         "ServerConnection", "SignIn", "LiveEvents", "Discovery", "ServerList", "ClientId", "DeviceSettingsStore",
-        "Bandwidth", "CapabilityReport", "Reachability", "UserSettings", "LinkDevice", "SubtitleSearcher", "ServerPlays",
-        "CastSender", "Downloads",
+        "Bandwidth", "CapabilityReport", "Reachability", "ServerPlays",
+        "PlayController", "Downloads",
     )
 
     /** UI toolkits: the apps draw, the core doesn't. */
@@ -174,7 +167,7 @@ class ArchTest {
         val found = sources.filter { it.pkg in offline }.flatMap { s ->
             s.imports.filter { i -> network.any { i.startsWith(it) } }.map { "${s.path}: $it" }
         }.toSet()
-        assertEquals(offlineExceptions, found)
+        assertEquals(emptySet(), found)
     }
 
     /**
@@ -193,11 +186,11 @@ class ArchTest {
         assertEquals(emptyList(), found)
     }
 
-    /** The session's wiring, and every repository, stays internal, so an app takes the session rather than building one. */
+    /** The session's wiring stays internal, so an app takes the session rather than building one. */
     @Test
     fun wiringIsInternal() {
         val declared = sources.flatMap(::declarations).filter { it.kind == "class" }
-        val wired = declared.filter { it.name in wiring || it.name.endsWith("Repository") }
+        val wired = declared.filter { it.name in wiring }
         assertEquals(wiring, wired.map { it.name }.filter { it in wiring }.toSet(), "a wiring class is missing")
         assertEquals(emptyList(), wired.filter { it.visibility != "internal" }.map { it.name })
     }

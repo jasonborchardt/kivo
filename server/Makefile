@@ -119,7 +119,7 @@ WEB_EXCLUDED := **/*.test.ts,**/*.test.tsx,**/src/test/**,**/src/api/mocks/**,**
 KNIP_COUNT    := let n = 0; for (const f of JSON.parse(require("fs").readFileSync(0)).issues) for (const [k, v] of Object.entries(f)) if (k !== "file") n += Object.keys(v).length; console.log(n)
 APP_SOURCES   := $(wildcard ../clients/android/*/src/main) ../clients/apple/Kivo ../clients/apple/KivoUI
 # The core's session wiring, as an app would build it: its constructors.
-APP_WIRING    := '\b(ServerConnection|LiveEvents|SignIn|Discovery|ServerList|ClientId|DeviceSettingsStore|Bandwidth|CapabilityReport|ServerPlays|PlayController|CastSender|UserSettings|LinkDevice|SubtitleSearcher|[A-Z][A-Za-z]*Repository)\('
+APP_WIRING    := '\b(ServerConnection|LiveEvents|SignIn|Discovery|ServerList|ClientId|DeviceSettingsStore|Bandwidth|CapabilityReport|ServerPlays|PlayController)\('
 CORE_SOURCES  := $(wildcard ../clients/core/src/*Main)
 # The apps' video players, and the waits a timed rule would need.
 APP_PLAYERS   := $(wildcard ../clients/android/*/src/main/kotlin/com/mmcdole/kivo/android/player ../clients/android/*/src/main/kotlin/com/mmcdole/kivo/android/*/player) ../clients/apple/Kivo/Player
@@ -142,11 +142,6 @@ app_lines = { grep -rhE --include='*.kt' --include='*.swift' $(1) $(2) || true; 
 jscpd = rm -rf bin/jscpd && $(JSCPD) --silent --min-tokens 50 --reporters json --output bin/jscpd $(1) >/dev/null && \
 	node -p 'require("./bin/jscpd/jscpd-report.json").statistics.total.duplicatedLines' && rm -rf bin/jscpd
 
-# The Kotlin client reads the spec with its named enums' values left out, so
-# they're open strings: the generator's enum classes fail to
-# decode a value a later server adds. A named enum is a component schema
-# whose enum list starts at its schema's top level.
-KOTLIN_OPEN_ENUMS := /^  schemas:/ { s = 1 } s && /^      enum: \[/ { skip = 1 } skip { if (/\]/) skip = 0; next } { print }
 # The enums the apps branch on are hand-written in OpenEnums.kt instead,
 # with an Unknown case for a value a later server adds.
 KOTLIN_ENUMS := TrackType TrackDelivery PlayDelivery DownloadDelivery SubtitleMode WorkKind LibraryKind ListKind ListSort \
@@ -156,14 +151,15 @@ KOTLIN_ENUM_MAPPINGS := $(subst $(space),$(comma),$(foreach e,$(KOTLIN_ENUMS),$(
 
 # sqlc.yaml has a block per package with a queries/ folder; query runs its own
 # statements through database/sql.
-# The Kotlin client is written afresh, so a schema taken out of the spec
-# leaves no file behind; .openapi-generator-ignore keeps the hand-written ones.
+# The Kotlin client is written afresh from the spec trimmed by tools/kotlinspec
+# (no admin/web-only ops, open enums), so a removed operation or schema leaves
+# no file behind; .openapi-generator-ignore keeps the hand-written ones.
 generate: $(OPENAPI_GENERATOR)
 	go generate $(GO_PKGS)
 	$(SQLC) generate
 	$(OPENAPI_TS) internal/api/openapi.yaml -o web/src/api/schema.d.ts
 	@if [ -f $(KOTLIN_API)/.openapi-generator/FILES ]; then cd $(KOTLIN_API) && xargs rm -f < .openapi-generator/FILES; fi
-	awk '$(KOTLIN_OPEN_ENUMS)' internal/api/openapi.yaml > bin/openapi-kotlin.yaml
+	go run ./tools/kotlinspec -spec internal/api/openapi.yaml -out bin/openapi-kotlin.yaml
 	java -jar $(OPENAPI_GENERATOR) generate -g kotlin --library multiplatform \
 		-i bin/openapi-kotlin.yaml -o $(KOTLIN_API) \
 		--schema-mappings=$(KOTLIN_ENUM_MAPPINGS) \

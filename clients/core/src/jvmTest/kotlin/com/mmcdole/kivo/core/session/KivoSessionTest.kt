@@ -22,6 +22,13 @@ import com.mmcdole.kivo.api.models.Session
 import com.mmcdole.kivo.api.models.SessionKind
 import com.mmcdole.kivo.api.models.SubtitleMode
 import com.mmcdole.kivo.api.models.UserLimits
+import com.mmcdole.kivo.api.models.SubtitleResult
+import com.mmcdole.kivo.api.models.SubtitleResultList
+import com.mmcdole.kivo.api.models.SubtitleTrackInfo
+import com.mmcdole.kivo.api.models.Track
+import com.mmcdole.kivo.api.models.TrackType
+import com.mmcdole.kivo.api.models.Version
+import com.mmcdole.kivo.api.models.VersionPart
 import com.mmcdole.kivo.api.models.WorkDetail
 import com.mmcdole.kivo.api.models.WorkImages
 import com.mmcdole.kivo.api.models.WorkKind
@@ -40,7 +47,6 @@ import com.mmcdole.kivo.core.auth.SavedServer
 import com.mmcdole.kivo.core.caps.AudioSink
 import com.mmcdole.kivo.core.caps.CapabilityProbe
 import com.mmcdole.kivo.core.caps.Measured
-import com.mmcdole.kivo.core.data.GridQuery
 import com.mmcdole.kivo.core.discovery.FoundServer
 import com.mmcdole.kivo.core.downloads.DownloadDisk
 import com.mmcdole.kivo.core.downloads.DownloadTransport
@@ -49,8 +55,8 @@ import com.mmcdole.kivo.core.downloads.db.DownloadDatabase
 import com.mmcdole.kivo.core.empty
 import com.mmcdole.kivo.core.json
 import com.mmcdole.kivo.core.kivoJson
-import com.mmcdole.kivo.core.play.FakeEngine
-import com.mmcdole.kivo.core.play.PlayChoice
+import com.mmcdole.kivo.core.player.FakeEngine
+import com.mmcdole.kivo.core.player.PlayChoice
 import com.mmcdole.kivo.core.player.Autoplay
 import com.mmcdole.kivo.core.player.UpNextPhase
 import com.mmcdole.kivo.core.problem
@@ -588,7 +594,7 @@ class KivoSessionTest {
         assertNull(session.user.value)
         assertNull(h.core.lastSignedIn())
         assertTrue("home.test DELETE /api/v1/sessions/current" in h.servers.seen)
-        assertEquals(emptyList(), session.downloads!!.items.first())
+        assertEquals(emptyList(), session.downloads.items.first())
     }
 
     @Test
@@ -801,7 +807,9 @@ class KivoSessionTest {
         val session = h.core.restore(SavedServer("server-1", "server-1", listOf("http://home.test")))
         assertNull(session.library.known("w1"))
 
-        session.library.gridPage(GridQuery("l1"), 0, 50)
+        val grid = session.library.libraryGrid("l1")
+        grid.state.value.pager.state.first { it.total != null }
+        grid.close()
         assertEquals(summary, session.library.known("w1"))
         assertEquals(Load.Loaded(work), session.library.work("w1").first())
 
@@ -827,6 +835,24 @@ class KivoSessionTest {
         h.servers.on("home.test", "GET", "/api/v1/libraries") { throw IOException("offline") }
         val next = h.core.restore(saved)
         assertEquals(Load.Loaded(libraries), next.library.libraries().first())
+    }
+
+    @Test
+    fun subtitleSearchReadsAndAddsForTheVersionsFirstFile() = runTest {
+        val h = Harness(this)
+        h.servers.server("home.test", info("server-1"))
+        val video = Track("t-video", TrackType.Video, "hevc", true, "HEVC", "HEVC")
+        val version = Version("v1", true, 1, 1, listOf(VersionPart("f1", "Dune.mkv", 1, 1)), listOf(video), listOf("w1"), "")
+        val added = Track("t-new", TrackType.Subtitle, "subrip", false, "English", "English", language = "en", subtitle = SubtitleTrackInfo("downloaded"))
+        h.servers.on("home.test", "GET", "/api/v1/files/f1/subtitle-results") {
+            json(SubtitleResultList.serializer(), SubtitleResultList(listOf(SubtitleResult("b", "en", 10, true, false, false), SubtitleResult("a", "en", 10, false, false, false))))
+        }
+        h.servers.on("home.test", "POST", "/api/v1/files/f1/subtitles") { json(Track.serializer(), added) }
+        h.device.signedInTo("server-1")
+        val session = h.core.restore(SavedServer("server-1", "server-1", listOf("http://home.test")))
+
+        assertEquals(listOf("b", "a"), session.playback.subtitleResults(version).map { it.id })
+        assertEquals(added, session.playback.addSubtitle(version, "b"))
     }
 }
 

@@ -34,7 +34,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.drop
-import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flowOn
@@ -181,11 +181,11 @@ internal class Downloads(
 
     init {
         scope.launch {
-            server.filterNotNull().flatMapLatest { it.connection.address.current.drop(1) }.collect { quietly { transfers.restartAll() } }
+            server.flatMapLatest { s -> s?.connection?.address?.current?.drop(1) ?: emptyFlow() }.collect { quietly { transfers.restartAll() } }
         }
         // Transfers from a plain-HTTP address stop when it's no longer trusted, as on a new network, and go on once it's proven again.
         scope.launch {
-            server.filterNotNull().flatMapLatest { it.connection.address.trusted.drop(1) }.collect { trusted ->
+            server.flatMapLatest { s -> s?.connection?.address?.trusted?.drop(1) ?: emptyFlow() }.collect { trusted ->
                 quietly { if (trusted) transfers.restartAll() else transfers.holdUntrusted() }
             }
         }
@@ -334,13 +334,9 @@ internal class Downloads(
             return it.id
         }
         val quality = request.quality ?: settings().downloadQuality
-        val caps = s.capabilities()
-        val estimate = c.downloads.estimateDownloads(
-            DownloadEstimateRequest(
-                items = listOf(DownloadEstimateItem(workId = request.workId, versionId = request.versionId, audioTrackId = request.audioTrackId, subtitleTrackId = request.subtitleTrackId)),
-                capabilities = caps,
-            ),
-        ).result().items.single()
+        val estimate = estimate(
+            listOf(DownloadEstimateItem(workId = request.workId, versionId = request.versionId, audioTrackId = request.audioTrackId, subtitleTrackId = request.subtitleTrackId)),
+        ).single()
         if (!estimate.playable) throw DownloadRefusedException(estimate.reason ?: DownloadStatus.NOT_PLAYABLE)
         val option = estimate.options.firstOrNull { it.quality == quality.value } ?: estimate.options.first()
         room.ensureRoom(option.sizeBytes)
@@ -519,10 +515,10 @@ internal class Downloads(
             // The availability check catching up may have deleted it.
             row = row(id) ?: throw NoSuchElementException("download $id is no longer available")
         }
-        val work = kivoJson.decodeFromString(WorkDetail.serializer(), withTrackNames(row.work))
+        val work = kivoJson.decodeFromString(WorkDetail.serializer(), row.work)
         val position = row.position_ms ?: work.userState?.positionMs?.toLong() ?: 0
         val plan = plan(row)
-        return OfflinePlay(this, id, startedOffline(row, plan, work, position), work, plan)
+        return OfflinePlay(this, id, startedOffline(row, plan, position), work, plan)
     }
 
     /** [workId] as it was downloaded, when the attached server's download of it is ready; null otherwise. */
@@ -530,7 +526,7 @@ internal class Downloads(
         val s = server.value ?: return null
         val row = withContext(background) { q.downloads(s.connection.serverId).executeAsList() }
             .firstOrNull { it.work_id == workId && it.state == READY } ?: return null
-        return kivoJson.decodeFromString(WorkDetail.serializer(), withTrackNames(row.work))
+        return readableWork(row)
     }
 
 
@@ -690,11 +686,14 @@ internal class Downloads(
     private fun authorsOf(row: Row): String? = if (row.kind != WorkKind.Book.value) {
         null
     } else {
-        try {
-            kivoJson.decodeFromString(WorkDetail.serializer(), withTrackNames(row.work)).book?.authors?.takeIf { it.isNotEmpty() }?.joinToString(", ") { it.name }
-        } catch (_: SerializationException) {
-            null
-        }
+        readableWork(row)?.book?.authors?.takeIf { it.isNotEmpty() }?.joinToString(", ") { it.name }
+    }
+
+    /** [row]'s stored work, or null for one stored in a shape this app no longer reads. */
+    private fun readableWork(row: Row): WorkDetail? = try {
+        kivoJson.decodeFromString(WorkDetail.serializer(), row.work)
+    } catch (_: SerializationException) {
+        null
     }
 
     /** The files of a download the server has ready: its parts, its subtitle files, their fonts. */
@@ -716,8 +715,7 @@ internal class Downloads(
     private fun attached(): DownloadServer = server.value ?: throw IllegalStateException("no server attached")
 
     internal fun plan(row: Row): ServerDownload =
-        // Migration (downloads): remove after every client has updated past this release.
-        kivoJson.decodeFromString(ServerDownload.serializer(), withSizeExact(row.plan))
+        kivoJson.decodeFromString(ServerDownload.serializer(), row.plan)
 
     /** [plan], or null for one stored in a shape this app no longer reads. */
     private fun readablePlan(row: Row): ServerDownload? = try {

@@ -7,6 +7,7 @@ import com.mmcdole.kivo.core.auth.PICK_GRACE
 import com.mmcdole.kivo.core.auth.PICK_WAIT
 import com.mmcdole.kivo.core.auth.SavedServer
 import com.mmcdole.kivo.core.auth.pickAddress
+import com.mmcdole.kivo.core.quietly
 import io.ktor.client.HttpClient
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -15,6 +16,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
+import kotlinx.io.IOException
 import kotlin.coroutines.CoroutineContext
 import kotlin.time.Duration
 
@@ -47,7 +49,7 @@ internal class Discovery(
     /** [found] at the first of its URLs that answers with the ID it advertised; null when none does. */
     suspend fun confirm(found: FoundAddress): FoundServer? {
         for (url in found.urls) {
-            val info = infoOrNull(url) ?: continue
+            val info = quietly { info(url) } ?: continue
             if (info.id == found.id) return FoundServer(url, info)
         }
         return null
@@ -75,7 +77,7 @@ internal class Discovery(
                     withTimeout(timeout) { Result.success(FoundServer(url, info(url))) }
                 } catch (_: TimeoutCancellationException) {
                     // Not a cancellation to whoever asked: the address just didn't answer.
-                    Result.failure(IllegalStateException("$url didn't answer within $timeout"))
+                    Result.failure(IOException("$url didn't answer within $timeout"))
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
@@ -101,17 +103,9 @@ internal class Discovery(
      */
     suspend fun reach(server: SavedServer): FoundServer? {
         val (address, info) = withContext(context) {
-            pickAddress(server.id, server.addresses, null, PICK_GRACE, timeout) { SetupApi(it, probes).getServer().result() }
+            pickAddress(server.id, server.addresses, null, PICK_GRACE, timeout, ::info)
         } ?: return null
         return FoundServer(address, info)
-    }
-
-    private suspend fun infoOrNull(baseUrl: String): ServerInfo? = try {
-        info(baseUrl)
-    } catch (e: CancellationException) {
-        throw e
-    } catch (_: Exception) {
-        null
     }
 
     private suspend fun info(baseUrl: String): ServerInfo = SetupApi(baseUrl, probes).getServer().result()

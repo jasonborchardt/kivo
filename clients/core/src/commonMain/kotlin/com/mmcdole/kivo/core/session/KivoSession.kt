@@ -5,18 +5,16 @@ import com.mmcdole.kivo.api.result
 import com.mmcdole.kivo.core.Compatibility
 import com.mmcdole.kivo.core.Load
 import com.mmcdole.kivo.core.auth.AddressChange
-import com.mmcdole.kivo.core.auth.LinkDevice
 import com.mmcdole.kivo.core.auth.SavedServer
 import com.mmcdole.kivo.core.auth.ServerConnection
 import com.mmcdole.kivo.core.auth.SignedInUser
 import com.mmcdole.kivo.core.downloads.DownloadServer
 import com.mmcdole.kivo.core.live.Invalidation
 import com.mmcdole.kivo.core.live.LiveEvents
-import com.mmcdole.kivo.core.settings.UserSettings
+import com.mmcdole.kivo.core.quietly
 import io.ktor.client.HttpClient
 import io.ktor.client.call.body
 import io.ktor.client.request.get
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.Job
@@ -105,7 +103,6 @@ class KivoSession internal constructor(
     private val live = LiveEvents(connection)
     private val invalidations: Flow<Invalidation> = live.invalidations
     internal val reachability get() = connection.reachability
-    internal val userSettings = UserSettings(connection)
 
     /** The user's plays that ended elsewhere: by an admin, another client or expiry. */
     internal val playsEnded: Flow<Invalidation.PlayEnded> = invalidations.filterIsInstance<Invalidation.PlayEnded>()
@@ -114,7 +111,7 @@ class KivoSession internal constructor(
     val library = SessionLibrary(connection, invalidations, reachability, scope, core.device.preferences, core.savedGrids)
 
     /** The signed-in user's account: their preferences, password and signed-in devices. */
-    val account = SessionAccount(userSettings, core.autoplay, library, scope)
+    val account = SessionAccount(connection, core.autoplay, library::rereadLibraries, scope)
 
     /** The video and book players, the quality ladder, scrub previews and subtitle search. */
     val playback = SessionPlayback(this)
@@ -123,7 +120,7 @@ class KivoSession internal constructor(
     val cast = SessionCast(this)
 
     /** Link a device. */
-    val link = SessionLink(LinkDevice(connection))
+    val link = SessionLink(connection)
 
     /** This server's downloads on the device; null on a device that keeps none. */
     val downloads: SessionDownloads? = core.downloads?.let { SessionDownloads(it) }
@@ -212,11 +209,10 @@ class KivoSession internal constructor(
      */
     @Throws(Exception::class)
     suspend fun awaitReachable() {
-        reachability.untilAnswered { userSettings.current() }
+        reachability.untilAnswered { account.currentUser() }
     }
 
     /** Returns once this app is signed out: by the user, a `401`, or the live events closing with 4401. */
-    @Throws(Exception::class)
     internal suspend fun awaitSignOut() {
         connection.signedIn.first { !it }
     }
@@ -231,7 +227,6 @@ class KivoSession internal constructor(
      * public address a local one is looked for now and then and as a stream
      * stops playing, while none plays.
      */
-    @Throws(Exception::class)
     internal suspend fun runLiveEvents() = coroutineScope {
         val downloads = core.downloads?.let { d ->
             launch {
@@ -239,7 +234,7 @@ class KivoSession internal constructor(
                 invalidations.collect { d.invalidated(it) }
             }
         }
-        val user = launch { userSettings.refreshOn(invalidations) }
+        val user = launch { account.refreshOn(invalidations) }
         val info = launch {
             launch { readServerInfo() }
             invalidations.filterIsInstance<Invalidation.Everything>().collect { readServerInfo() }
@@ -291,13 +286,7 @@ class KivoSession internal constructor(
 
     /** Reads what the server says of itself; one that doesn't answer stays as it last said. */
     private suspend fun readServerInfo() {
-        try {
-            serverInfo()
-        } catch (e: CancellationException) {
-            throw e
-        } catch (_: Exception) {
-            // Read again the next time the server answers.
-        }
+        quietly { serverInfo() }
     }
 
     /** Saves the server's [name] when it has changed, while this app is signed in to it. */
@@ -305,13 +294,7 @@ class KivoSession internal constructor(
         val now = savedServer.value.copy(name = name)
         if (now == savedServer.value || !connection.signedIn.value) return
         mutableServer.value = now
-        try {
-            core.resave(now)
-        } catch (e: CancellationException) {
-            throw e
-        } catch (_: Exception) {
-            // Saved the next time the server says its name.
-        }
+        quietly { core.resave(now) }
     }
 
     /** A URL the API gives relative to its root, such as a play's media, made absolute; an absolute one stays as it is. */

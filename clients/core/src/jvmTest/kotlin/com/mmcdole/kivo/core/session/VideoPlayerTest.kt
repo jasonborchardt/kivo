@@ -17,9 +17,9 @@ import com.mmcdole.kivo.core.downloads.db.DownloadDatabase
 import com.mmcdole.kivo.core.empty
 import com.mmcdole.kivo.core.json
 import com.mmcdole.kivo.core.kivoJson
-import com.mmcdole.kivo.core.play.FakeEngine
-import com.mmcdole.kivo.core.play.PlayChoice
-import com.mmcdole.kivo.core.play.PlayerStatus
+import com.mmcdole.kivo.core.player.FakeEngine
+import com.mmcdole.kivo.core.player.PlayChoice
+import com.mmcdole.kivo.core.player.PlayerStatus
 import com.mmcdole.kivo.core.settings.Quality
 import com.mmcdole.kivo.api.models.PlayCreate
 import io.ktor.client.request.HttpRequestData
@@ -132,7 +132,7 @@ private fun HttpRequestData.text(): String = when (val content = body) {
 
 /** The player once its play is playing: ready on [engine], and the work read with the version playing. */
 private suspend fun VideoPlayer.playing(engine: FakeEngine, playId: String? = null): VideoPlayer {
-    playback.first { it.play != null && (playId == null || it.play?.id == playId) }
+    playback.first { it.play != null && (playId == null || it.play.id == playId) }
     engine.current.onReady()
     playback.first { it.status == PlayerStatus.Playing }
     screen.first { it.version != null }

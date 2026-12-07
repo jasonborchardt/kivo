@@ -1,6 +1,5 @@
 package com.mmcdole.kivo.core.settings
 
-import co.touchlab.skie.configuration.annotations.DefaultArgumentInterop
 import com.mmcdole.kivo.api.models.QualityRequest
 import com.mmcdole.kivo.api.models.QualityRung
 
@@ -27,8 +26,7 @@ sealed class Quality {
         }
 
     /** As a play request sends it; Auto with the last measured bandwidth, when there is one. */
-    @DefaultArgumentInterop.Enabled
-    fun request(bandwidthBps: Long? = null): QualityRequest = when (this) {
+    internal fun request(bandwidthBps: Long? = null): QualityRequest = when (this) {
         Auto -> QualityRequest("auto", bandwidthBps = bandwidthBps)
         Original -> QualityRequest("original")
         is Limit -> QualityRequest("limit", maxBitrateBps = maxBitrateBps)
@@ -54,7 +52,7 @@ sealed class Quality {
     }
 }
 
-/** One choice of the quality menu; [rung] is null for Auto and Original. [Display.quality] words it. */
+/** One choice of the quality menu; [rung] is null for Auto and Original. `Display.quality` words it. */
 data class QualityOption(val quality: Quality, val rung: QualityRung?) {
     /** Whether a play the server caps at [capBps] allows this choice: Auto always, Original only with no cap, a rung up to the cap. */
     fun allowedUnder(capBps: Long?): Boolean = capBps == null || when (quality) {

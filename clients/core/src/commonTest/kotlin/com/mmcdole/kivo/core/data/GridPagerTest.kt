@@ -14,12 +14,15 @@ import com.mmcdole.kivo.core.Load
 import com.mmcdole.kivo.core.RequestProblem
 import com.mmcdole.kivo.core.Seen
 import com.mmcdole.kivo.core.json
+import com.mmcdole.kivo.core.MemoryPreferences
 import com.mmcdole.kivo.core.live.Invalidation
+import com.mmcdole.kivo.core.session.SessionLibrary
 import com.mmcdole.kivo.core.problem
 import io.ktor.client.engine.mock.respond
 import io.ktor.http.HttpStatusCode
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
@@ -77,20 +80,24 @@ class GridPagerTest {
             }
         }
 
-        fun paged(kept: Int = GridPager.KEPT_PAGES, settleMs: Long = 0) = GridPager(
-            read = { offset, limit ->
-                GridRepository(connection, invalidations).page(GridQuery("l1"), LibraryKind.Movies, offset, limit)
-                    .let { GridPage(it.items.map(GridItem::Work), it.total, it.letters) }
-            },
-            changes = GridRepository(connection, invalidations).changes("l1"),
-            reachability = connection.reachability,
-            known = known,
-            key = "works l1",
-            scope = scope.backgroundScope,
-            work = EmptyCoroutineContext,
-            kept = kept,
-            settleMs = settleMs,
-        )
+        fun paged(kept: Int = GridPager.KEPT_PAGES, settleMs: Long = 0): GridPager {
+            val prefs = MemoryPreferences()
+            val library = SessionLibrary(connection, invalidations, connection.reachability, scope.backgroundScope, prefs, SavedGrids(prefs, scope.backgroundScope))
+            return GridPager(
+                read = { offset, limit ->
+                    library.gridWorksPage(GridQuery("l1"), LibraryKind.Movies, offset, limit)
+                        .let { GridPage(it.items.map(GridItem::Work), it.total, it.letters) }
+                },
+                changes = library.gridChanges("l1"),
+                reachability = connection.reachability,
+                known = known,
+                key = "works l1",
+                scope = scope.backgroundScope,
+                work = EmptyCoroutineContext,
+                kept = kept,
+                settleMs = settleMs,
+            )
+        }
 
         /** The offsets of the pages asked for, in order. */
         fun asked() = server.to("POST", QUERY).map { asked(it).offset ?: 0 }
@@ -293,6 +300,37 @@ class GridPagerTest {
         library.prefix = "U"
         paged.refresh()
         assertEquals("U0", paged.state.value.title(0))
+    }
+
+    @Test
+    fun refreshDoesNotHangOnConcurrentInvalidationOrClose() = runTest {
+        val library = library()
+        val paged = library.paged()
+        runCurrent()
+
+        val hold = CompletableDeferred<Unit>()
+        var held = false
+        library.answer = {
+            if (!held) {
+                held = true
+                hold.await()
+            }
+            null
+        }
+        val refreshing = launch { paged.refresh() }
+        runCurrent()
+        // A live event reloads while refresh() is awaiting page 0.
+        library.invalidations.emit(Invalidation.WorkChanged("w1"))
+        runCurrent()
+        assertTrue(refreshing.isCompleted, "refresh completes once the newer generation answers")
+
+        val gate = CompletableDeferred<Unit>()
+        library.answer = { gate.await(); null }
+        val closing = launch { paged.refresh() }
+        runCurrent()
+        paged.close()
+        runCurrent()
+        assertTrue(closing.isCompleted, "close unblocks an awaiting refresh")
     }
 
     @Test
