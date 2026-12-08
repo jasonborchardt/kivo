@@ -3,10 +3,12 @@ import { type AnyRouter, useRouter } from "@tanstack/react-router";
 import { useEffect, useEffectEvent, useState } from "react";
 import { isPackaged } from "@/tv/flag";
 import { packagedClientId, packagedServer, packagedToken, setPackagedServer, setPackagedToken } from "@/tv/packaged";
-import { $api, client } from "./client";
+import { $api, client, markSignedOut, setUnauthorizedHandler } from "./client";
 import { apiPaths, pathKey } from "./paths";
 import type { Session } from "./schemas";
 import { signedIn } from "./users";
+
+export { setUnauthorizedHandler };
 
 export const sessionQueries = {
   /** Where you're signed in: your browsers and apps, most recently used first. */
@@ -70,6 +72,7 @@ let leaving = false;
 export async function signedOut(router: AnyRouter, queryClient: QueryClient, expired: boolean): Promise<void> {
   if (leaving) return;
   leaving = true;
+  markSignedOut();
   try {
     const here = router.state.location.href;
     if (isPackaged && packagedServer() === undefined) {
@@ -328,6 +331,7 @@ export function useBrowserLink(name: string, onSignedIn: () => void): BrowserLin
         }
         if (expired) return replace();
         if (status === 403 || status === 410) {
+          clearTimeout(expiry);
           setLink(undefined);
           setDenied(status === 403);
           setAttempt((n) => n + 1);

@@ -23,17 +23,20 @@ type FocusableOptions = {
   onPress?: () => void;
   /** Runs as it takes focus, as a header follows the focused card. */
   onFocus?: () => void;
+  /** Runs as focus leaves it. */
+  onBlur?: () => void;
   /** An arrow pressed on it. Return false to stop focus moving. */
   onArrow?: (direction: TvDirection) => boolean;
 };
 
-// OK on an element that isn't a link or button itself presses the first
-// one inside, as clicking a card opens it.
+// OK on an element presses it: a switch toggles, a link or button clicks,
+// and a text field takes focus so the TV's keyboard opens.
 function press(node: Element | null) {
-  const control = node?.matches("a[href], button, [role=button]")
-    ? node
-    : node?.querySelector("a[href], button, [role=button]");
-  if (control instanceof HTMLElement) control.click();
+  const selector = "input, textarea, a[href], button, [role=button]";
+  const control = node?.matches(selector) ? node : node?.querySelector(selector);
+  if (control instanceof HTMLInputElement && control.type !== "checkbox") control.focus();
+  else if (control instanceof HTMLTextAreaElement) control.focus();
+  else if (control instanceof HTMLElement) control.click();
 }
 
 /**
@@ -41,7 +44,13 @@ function press(node: Element | null) {
  * such as the shell's rail; a screen uses TvFocusable instead. Spread
  * `attributes` on the element with `ref`. Call it only in the TV build.
  */
-export function useTvFocusable<E extends HTMLElement>({ focusKey, onPress, onFocus, onArrow }: FocusableOptions = {}) {
+export function useTvFocusable<E extends HTMLElement>({
+  focusKey,
+  onPress,
+  onFocus,
+  onBlur,
+  onArrow,
+}: FocusableOptions = {}) {
   // OK goes to the focused item, which has the page's focus too.
   const {
     ref,
@@ -51,6 +60,7 @@ export function useTvFocusable<E extends HTMLElement>({ focusKey, onPress, onFoc
     focusKey,
     onEnterPress: () => (onPress ? onPress() : press(document.activeElement)),
     onFocus: () => onFocus?.(),
+    onBlur: () => onBlur?.(),
     onArrowPress: (direction) => onArrow?.(direction as TvDirection) ?? true,
   });
   // A screen's items arrive with its data, and the one to focus may be
@@ -316,9 +326,10 @@ function TvFocusGroupItem({
 // either end, and Up or Down, Norigin moves on from the group as it would.
 function nextInLine(direction: string, focusKey: string, siblings: FocusableComponent[]): FocusableComponent | null {
   if (direction !== "left" && direction !== "right") return null;
-  const inOrder = [...siblings].sort((a, b) =>
-    a.node.compareDocumentPosition(b.node) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1,
-  );
+  const inOrder = [...siblings].sort((a, b) => {
+    if (a.node === b.node) return 0;
+    return a.node.compareDocumentPosition(b.node) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1;
+  });
   const at = inOrder.findIndex((c) => c.focusKey === focusKey);
   if (at < 0) return null;
   return inOrder[direction === "left" ? at - 1 : at + 1] ?? null;

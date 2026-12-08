@@ -3,14 +3,18 @@ import type { ReactNode } from "react";
 import { Dialog, Heading, Modal, ModalOverlay } from "react-aria-components";
 import { isTv } from "@/tv/flag";
 import { TvFocusGroup } from "@/tv/focus";
-import { TvDialogButton, useTvDialog } from "@/tv/forms/dialog";
+import { useTvDialog } from "@/tv/forms/dialog";
 import { Button } from "./Button";
+import { FormError } from "./FormError";
+import { TvDialogButton } from "./TvDialogButton";
 
 type Props = {
   isOpen: boolean;
   title: string;
   /** What saying yes does, under the question. */
   children?: ReactNode;
+  /** Why confirming failed, shown inside the dialog. */
+  error?: unknown;
   confirmLabel: string;
   /** `danger` for a yes that can't be undone, such as deleting. */
   tone?: "default" | "danger";
@@ -22,7 +26,16 @@ type Props = {
  * A yes-or-no question. Focus starts on Cancel, and returns to the opener on
  * close. On TV focus stays inside it, and Back cancels.
  */
-export function ConfirmDialog({ isOpen, title, children, confirmLabel, tone = "default", onConfirm, onCancel }: Props) {
+export function ConfirmDialog({
+  isOpen,
+  title,
+  children,
+  error,
+  confirmLabel,
+  tone = "default",
+  onConfirm,
+  onCancel,
+}: Props) {
   useTvDialog(isOpen, onCancel);
   return (
     <ModalOverlay
@@ -37,6 +50,7 @@ export function ConfirmDialog({ isOpen, title, children, confirmLabel, tone = "d
             {title}
           </Heading>
           {children && <p className="mt-3 text-text-muted">{children}</p>}
+          <FormError error={error} className="mt-3" />
           {isTv ? (
             <TvFocusGroup focusKey="tv:confirm" trap part="confirm-actions" className="mt-10 flex justify-end gap-4">
               <TvDialogButton focusKey="tv:confirm:cancel" autoFocus onPress={onCancel}>

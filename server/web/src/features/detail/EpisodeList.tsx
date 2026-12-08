@@ -6,11 +6,12 @@ import type { WorkSummary } from "@/api/schemas";
 import { workQueries } from "@/api/works";
 import { Artwork, cardDensity } from "@/components/Artwork";
 import { Icon } from "@/components/Icon";
+import { LoadError } from "@/components/LoadError";
 import { ProgressBar } from "@/components/ProgressBar";
 import { Row } from "@/components/Row";
-import { Corner, cardStatus, StatusBadge } from "@/features/browse/WorkCard";
-import { keyName } from "@/features/player/keys";
+import { Corner, cardStatus, StatusBadge } from "@/components/WorkBadges";
 import { formatRuntime, formatTimeLeft } from "@/i18n/format";
+import { keyName } from "@/lib/keys";
 
 /** An episode's number, such as "3", or "1–2" for a multi-episode file. */
 function episodeRange(w: WorkSummary): string {
@@ -50,6 +51,9 @@ export function EpisodeList({ seasonId, currentId, count = 1 }: Props) {
   const episodes = useQuery({ ...workQueries.children(seasonId), placeholderData: (prev) => prev });
 
   if (episodes.isPending) return <EpisodesSkeleton count={count} />;
+  if (episodes.isError && !episodes.data) {
+    return <LoadError error={episodes.error} onRetry={() => void episodes.refetch()} />;
+  }
   return (
     <ol data-part="episode-list" className="-mx-2 flex flex-col gap-1">
       {(episodes.data?.items ?? []).map((w) => (
@@ -174,6 +178,14 @@ export function EpisodeShelf({ seasonId, currentId, entry, header }: ShelfProps)
   const moveToText = (on: boolean) => shelf.current?.toggleAttribute("data-tv-card-text", on);
 
   if (episodes.isPending) return <EpisodeShelfSkeleton header={header} />;
+  if (episodes.isError && !episodes.data) {
+    return (
+      <div className="flex flex-col gap-4">
+        {header}
+        <LoadError error={episodes.error} onRetry={() => void episodes.refetch()} />
+      </div>
+    );
+  }
   const items = episodes.data?.items ?? [];
   const lines = items.some((w) => synopsisOf(w)) ? 2 : 1;
   const play = (w: WorkSummary) => void navigate({ to: "/watch/$workId", params: { workId: w.id } });

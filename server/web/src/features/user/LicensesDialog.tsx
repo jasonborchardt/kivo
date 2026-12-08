@@ -4,9 +4,9 @@ import { Button } from "@/components/Button";
 import { FormError } from "@/components/FormError";
 import { Icon } from "@/components/Icon";
 import { ModalDialog } from "@/components/ModalDialog";
+import { TvDialogButton } from "@/components/TvDialogButton";
 import { isTv } from "@/tv/flag";
-import { TvDialogButton } from "@/tv/forms/dialog";
-import { TvControl } from "@/tv/forms/TvControl";
+import { TvFocusable } from "@/tv/focus";
 import { type Credit, loadLicenses } from "./licenses";
 
 /**
@@ -18,7 +18,7 @@ export function LicensesDialog({ isOpen, onClose }: { isOpen: boolean; onClose: 
   const { t } = useLingui();
   return (
     <ModalDialog isOpen={isOpen} onClose={onClose} title={t`Open source licenses`} width="prose" part="licenses">
-      {isOpen && <LicenseList />}
+      <LicenseList />
       <div className="mt-5 flex justify-end">
         {isTv ? (
           <TvDialogButton focusKey="tv:licenses:close" autoFocus onPress={onClose}>
@@ -99,8 +99,8 @@ function WebRow({ credit }: { credit: Credit }) {
 
 function TvRow({ credit }: { credit: Credit }) {
   return (
-    <TvControl kind="row" onPress={() => {}} className="rounded-md px-3 py-2">
+    <TvFocusable kind="row" className="rounded-md px-3 py-2">
       <Heading credit={credit} />
-    </TvControl>
+    </TvFocusable>
   );
 }

@@ -1,7 +1,7 @@
 import { Trans } from "@lingui/react/macro";
 import { createContext, type ReactNode, useContext, useEffect, useId, useRef } from "react";
 import { isTv } from "@/tv/flag";
-import { TvControl } from "@/tv/forms/TvControl";
+import { TvFocusable } from "@/tv/focus";
 import { Button } from "./Button";
 import { FormError } from "./FormError";
 import { Icon } from "./Icon";
@@ -77,8 +77,10 @@ type CardProps = {
   children: ReactNode;
 };
 
+const settingsCardBase = "divide-y divide-border rounded-lg border bg-surface";
+
 /** The look of a settings card: rounded, with a line between its rows. Also for a list that looks like a card. */
-export const settingsCardClass = "divide-y divide-border rounded-lg border border-border bg-surface";
+export const settingsCardClass = `${settingsCardBase} border-border`;
 
 /** Whether the rows inside are kept on this device, for a TV to mark them. */
 const DeviceRows = createContext(false);
@@ -95,7 +97,7 @@ export function SettingsCard({ title, scope, footer, part, tone = "default", chi
   return (
     <div data-part={part} className="flex flex-col gap-2">
       {heading && <h3 className="text-sm font-medium text-text-muted">{heading}</h3>}
-      <div className={tone === "danger" ? `${settingsCardClass} border-danger` : settingsCardClass}>
+      <div className={`${settingsCardBase} ${tone === "danger" ? "border-danger" : "border-border"}`}>
         <DeviceRows value={scope === "device"}>{children}</DeviceRows>
       </div>
       {footer && <p className="text-sm text-text-muted">{footer}</p>}
@@ -111,6 +113,11 @@ type RowLabels = {
 };
 
 const RowContext = createContext<RowLabels | undefined>(undefined);
+
+/** Whether the caller is rendered inside a SettingsRow. */
+export function useInSettingsRow(): boolean {
+  return useContext(RowContext) !== undefined;
+}
 
 /**
  * The ARIA props a control takes from the settings row around it. The
@@ -204,9 +211,9 @@ export function SettingsRow({
       {children && focusable ? (
         // On TV the whole line takes focus and lights up to the row's
         // edges, and OK presses its control.
-        <TvControl focusKey={`setting:${id}`} kind="row" className="-mx-4 -my-3.5 px-4 py-3.5">
+        <TvFocusable focusKey={`setting:${id}`} kind="row" className="-mx-4 -my-3.5 px-4 py-3.5">
           {line}
-        </TvControl>
+        </TvFocusable>
       ) : (
         line
       )}
@@ -214,11 +221,11 @@ export function SettingsRow({
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
           <FormError id={labels.errorId}>{error}</FormError>
           {onRetry && (
-            <TvControl focusKey={`setting:${id}:retry`}>
+            <TvFocusable focusKey={`setting:${id}:retry`}>
               <Button size="sm" variant="ghost" onPress={onRetry}>
                 <Trans>Retry</Trans>
               </Button>
-            </TvControl>
+            </TvFocusable>
           )}
         </div>
       )}

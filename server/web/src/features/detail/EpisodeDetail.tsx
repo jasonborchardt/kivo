@@ -5,7 +5,7 @@ import type { WorkDetail } from "@/api/schemas";
 import { workQueries } from "@/api/works";
 import { buttonClass } from "@/components/Button";
 import { Icon } from "@/components/Icon";
-import { episodeCode } from "@/features/browse/WorkCard";
+import { episodeCode } from "@/components/workLabels";
 import { formatDate, formatRuntime } from "@/i18n/format";
 import { isTv } from "@/tv/flag";
 import { TvFocusable } from "@/tv/focus";
@@ -131,16 +131,14 @@ function AdjacentLink({
     );
   }
   return (
-    <TvFocusable focusKey={icon === "chevronLeft" ? "previous" : "next"}>
-      <Link
-        to="/works/$workId"
-        params={{ workId: id }}
-        aria-label={label}
-        title={label}
-        className={buttonClass("ghost", "icon")}
-      >
-        <Icon name={icon} />
-      </Link>
-    </TvFocusable>
+    <Link
+      to="/works/$workId"
+      params={{ workId: id }}
+      aria-label={label}
+      title={label}
+      className={buttonClass("ghost", "icon")}
+    >
+      <Icon name={icon} />
+    </Link>
   );
 }

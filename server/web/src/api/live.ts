@@ -1,10 +1,10 @@
-import { type Query, type QueryClient, queryOptions, skipToken, useQueryClient } from "@tanstack/react-query";
+import { type Query, type QueryClient, queryOptions, skipToken, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRouter } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
 import { isPackaged } from "@/tv/flag";
-import { apiBaseUrl, sessionToken, unauthorized } from "./client";
+import { apiBaseUrl, client, sessionToken, unauthorized } from "./client";
 import { type ApiPath, apiPaths, libraryGridPaths, listViewPaths, readsPath, workViewPaths } from "./paths";
-import type { EventMessage, EventStreamMessage, SnapshotMessage } from "./schemas";
+import type { EventMessage, EventStreamMessage } from "./schemas";
 import { recheckServer } from "./server";
 
 // Live events, over one WebSocket per tab. Each event kind maps to one
@@ -21,9 +21,6 @@ export type PlayNews = {
 };
 
 export const liveQueries = {
-  /** The latest snapshot. */
-  snapshot: () =>
-    queryOptions<SnapshotMessage>({ queryKey: ["live", "snapshot"], queryFn: skipToken, staleTime: Infinity }),
   /** What playEnded said about a play, for the player to watch. */
   play: (id: string) =>
     queryOptions<PlayNews>({ queryKey: ["live", "play", id], queryFn: skipToken, staleTime: Infinity }),
@@ -35,7 +32,6 @@ export type Scope = { ids: readonly string[] };
 export type CacheOp =
   | { kind: "invalidate"; path: ApiPath; scope?: Scope }
   | { kind: "updatePlay"; playId: string; ended: true; message?: string }
-  | { kind: "setSnapshot"; snapshot: SnapshotMessage }
   | { kind: "refetchAll" };
 
 const invalidate = (path: ApiPath, scope?: Scope): CacheOp =>
@@ -108,9 +104,7 @@ export function planEvent(event: EventMessage): CacheOp[] {
 export function planMessage(message: EventStreamMessage, reconnect: boolean): CacheOp[] {
   switch (message.type) {
     case "snapshot":
-      return reconnect
-        ? [{ kind: "setSnapshot", snapshot: message }, { kind: "refetchAll" }]
-        : [{ kind: "setSnapshot", snapshot: message }];
+      return reconnect ? [{ kind: "refetchAll" }] : [];
     case "event":
       return planEvent(message);
     case "resync":
@@ -151,9 +145,6 @@ export function createCacheSync(queryClient: QueryClient, batchMs = 1000) {
       case "invalidate":
         pending.set(JSON.stringify(op), op);
         timer ??= setTimeout(flush, batchMs);
-        return;
-      case "setSnapshot":
-        queryClient.setQueryData(liveQueries.snapshot().queryKey, op.snapshot);
         return;
       case "updatePlay":
         queryClient.setQueryData(liveQueries.play(op.playId).queryKey, {
@@ -385,4 +376,37 @@ export function useLiveEvents(): LiveState {
   }, [queryClient, router]);
 
   return { status, updateAvailable, retryNow: () => connectionRef.current?.retryNow() };
+}
+
+/**
+ * Whether the server doesn't answer, asked once an outage starts and again
+ * at each failed attempt at the socket. The socket can fail while the
+ * server answers, as behind a proxy that doesn't pass sockets on, and
+ * saying it can't be reached then would be wrong. A question still out
+ * when the next attempt fails is waited for, not asked again, as a server
+ * that doesn't answer may take the client's whole timeout to say so. It
+ * asks even when the browser says it's offline, which may be wrong both
+ * ways. Each outage starts with no answer, so one the socket alone has
+ * doesn't inherit an earlier one's.
+ */
+export function useServerSilent(status: LiveStatus): boolean {
+  const outage = status.state === "retrying" ? status.since : undefined;
+  const attempt = status.state === "retrying" ? status.retryAt : undefined;
+  const answer = useQuery({
+    queryKey: ["live", "serverAnswers", outage],
+    queryFn: () =>
+      client.GET("/api/v1/server").then(
+        ({ response }) => response.ok,
+        () => false,
+      ),
+    enabled: outage !== undefined,
+    networkMode: "always",
+    retry: false,
+    gcTime: 0,
+  });
+  const { refetch } = answer;
+  useEffect(() => {
+    if (attempt !== undefined) void refetch({ cancelRefetch: false });
+  }, [attempt, refetch]);
+  return answer.data === false;
 }

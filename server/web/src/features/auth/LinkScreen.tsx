@@ -5,10 +5,10 @@ import { type ReactNode, useState } from "react";
 import { errorCode } from "@/api/problem";
 import { serverQueries } from "@/api/server";
 import { deviceCodeQueries, useApproveDeviceCode, useDenyDeviceCode } from "@/api/session";
+import { AuthPanel } from "@/components/AuthPanel";
 import { Button, buttonClass } from "@/components/Button";
 import { usePlatformName } from "@/components/deviceCode";
 import { FormError } from "@/components/FormError";
-import { Logo } from "@/components/Logo";
 import { ServerAddress, serverAddress } from "@/components/ServerAddress";
 import { SubmitForm } from "@/components/SubmitForm";
 import { TextField } from "@/components/TextField";
@@ -16,7 +16,6 @@ import { useDocumentTitle } from "@/components/useDocumentTitle";
 import { formatTimeAgo } from "@/i18n/format";
 import { describeProblem } from "@/i18n/problems";
 import { currentBrowser } from "@/lib/browser";
-import { TvExitOnBack } from "@/tv/ExitDialog";
 
 const linkRoute = getRouteApi("/link");
 
@@ -146,18 +145,7 @@ export function LinkScreen() {
     );
   }
 
-  return (
-    <main className="flex min-h-dvh items-center justify-center bg-bg p-4">
-      <TvExitOnBack />
-      <div
-        data-part="auth-panel"
-        className="w-full max-w-form rounded-lg border border-border bg-surface p-8 shadow-overlay"
-      >
-        <Logo className="mb-6 h-7" />
-        {content}
-      </div>
-    </main>
-  );
+  return <AuthPanel>{content}</AuthPanel>;
 }
 
 function Heading({ children }: { children: ReactNode }) {
@@ -239,7 +227,6 @@ function CodeForm() {
       submitLabel={<Trans>Continue</Trans>}
     >
       <TextField
-        variant="form"
         label={t`Code`}
         name="code"
         description={t`Shown on the device you're signing in.`}

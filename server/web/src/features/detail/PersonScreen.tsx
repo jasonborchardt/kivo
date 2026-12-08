@@ -13,8 +13,7 @@ import { RowsSkeleton } from "@/components/Skeleton";
 import { useDocumentTitle } from "@/components/useDocumentTitle";
 import { WorkCard } from "@/features/browse/WorkCard";
 import { isTv } from "@/tv/flag";
-import { useTvEmptyScreen } from "@/tv/focus";
-import { TvControl } from "@/tv/forms/TvControl";
+import { TvFocusable, useTvEmptyScreen } from "@/tv/focus";
 import { BookShelf } from "./BookShelf";
 import { Overview } from "./Overview";
 import { RenameDialog } from "./RenameDialog";
@@ -66,7 +65,10 @@ function PersonPage({ person }: { person: Person }) {
   // The first shelf with anything on it has focus first on TV, and a page
   // with nothing hands focus to the rail.
   const firstGroup = groups.find((g) => worksOf(g.kind).length > 0)?.kind;
-  const firstShelf = firstGroup === undefined ? (person.bookSeries[0]?.id ?? "standalone") : undefined;
+  const firstShelf =
+    firstGroup === undefined
+      ? (person.bookSeries[0]?.id ?? (person.standalone.length > 0 ? "standalone" : "narrated"))
+      : undefined;
   useTvEmptyScreen(person.works.length === 0 && !books);
 
   return (
@@ -111,11 +113,11 @@ function PersonPage({ person }: { person: Person }) {
       {person.bookSeries.map((s) => (
         <section key={s.id} className="flex flex-col gap-3">
           <h2 className="text-lg font-semibold">
-            <TvControl focusKey={`book-series:${s.id}`} className="inline-block">
+            <TvFocusable focusKey={`book-series:${s.id}`} className="inline-block">
               <Link to="/book-series/$seriesId" params={{ seriesId: s.id }} className="hover:text-accent">
                 {s.name}
               </Link>
-            </TvControl>
+            </TvFocusable>
           </h2>
           <BookShelf books={s.items} seriesId={s.id} autoFocus={s.id === firstShelf} />
         </section>
@@ -133,7 +135,7 @@ function PersonPage({ person }: { person: Person }) {
           <h2 className="text-lg font-semibold">
             <Trans>Narrated</Trans>
           </h2>
-          <BookShelf books={person.narrated} focusKey="narrated" />
+          <BookShelf books={person.narrated} focusKey="narrated" autoFocus={firstShelf === "narrated"} />
         </section>
       )}
       <RenameDialog
@@ -141,7 +143,10 @@ function PersonPage({ person }: { person: Person }) {
         name={name}
         isPending={rename.isPending}
         error={rename.error}
-        onClose={() => setRenaming(false)}
+        onClose={() => {
+          setRenaming(false);
+          rename.reset();
+        }}
         onRename={(next) =>
           rename.mutate(
             { params: { path: { id: personId } }, body: { name: next } },

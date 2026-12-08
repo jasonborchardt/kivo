@@ -13,8 +13,9 @@ import { ModalDialog } from "@/components/ModalDialog";
 import { Row } from "@/components/Row";
 import { RowsSkeleton } from "@/components/Skeleton";
 import { useDocumentTitle } from "@/components/useDocumentTitle";
+import { workShape } from "@/components/WorkBadges";
 import { LibrarySwitcher, listsKey } from "@/features/browse/LibrarySwitcher";
-import { WorkCard, workShape } from "@/features/browse/WorkCard";
+import { WorkCard } from "@/features/browse/WorkCard";
 import { isTv } from "@/tv/flag";
 import { TvFocusGroup, useTvEmptyScreen } from "@/tv/focus";
 import { NewListForm } from "./AddToListDialog";
@@ -44,10 +45,13 @@ export function ListsScreen() {
         <div className="flex min-h-10 items-center justify-between">
           <LibrarySwitcher title={t`Lists`} current={listsKey} />
           {!isTv && (
-            <Menu>
-              <Button size="sm" variant="ghost" aria-label={t`Create`}>
-                <Icon name="plus" className="size-5" />
-              </Button>
+            <Menu
+              trigger={
+                <Button size="sm" variant="ghost" aria-label={t`Create`}>
+                  <Icon name="plus" className="size-5" />
+                </Button>
+              }
+            >
               <MenuItem textValue={t`New List`} onAction={() => setCreating("list")}>
                 <Icon name="list" className="size-4" />
                 {t`New List`}

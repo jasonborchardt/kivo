@@ -6,8 +6,8 @@ import { Form } from "react-aria-components";
 import { isProblem } from "@/api/problem";
 import type { SettingsUpdate } from "@/api/schemas";
 import { settingsQueries, useUpdateSettings } from "@/api/settings";
-import { SaveBar } from "@/components/SaveBar";
 import { changes } from "@/lib/draft";
+import { SaveBar } from "./SaveBar";
 
 /** A settings page's save, and the message for a field the server refused. */
 export function useSettingsSave() {
@@ -32,20 +32,18 @@ type Props = {
   body: SettingsUpdate;
   /** Puts the form back to the saved settings. */
   onDiscard: () => void;
-  /** Called after the server saved the settings. */
-  onSaved?: () => void;
   children: ReactNode;
 };
 
 /** A server settings page's form, whose Save sends every setting the page has. */
-export function SettingsForm({ save: { update }, body, onDiscard, onSaved, children }: Props) {
+export function SettingsForm({ save: { update }, body, onDiscard, children }: Props) {
   const settings = useSuspenseQuery(settingsQueries.current()).data;
   return (
     <SaveForm
       isDirty={Object.keys(changes(settings, body)).length > 0}
       isPending={update.isPending}
       error={update.error}
-      onSave={() => update.mutate({ body }, { onSuccess: () => onSaved?.() })}
+      onSave={() => update.mutate({ body }, { onSuccess: onDiscard })}
       onDiscard={() => {
         update.reset();
         onDiscard();

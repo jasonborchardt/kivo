@@ -2,7 +2,7 @@ import { getRouteApi, lazyRouteComponent } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import { isTv } from "@/tv/flag";
 import { useBookPlayer } from "./book/useBookPlayer";
-import { useCast } from "./cast/CastButton";
+import { useCast } from "./cast/useCast";
 
 // The player is its own chunk, with hls.js loaded only when a play needs it.
 const PlayerScreen = lazyRouteComponent(() => import("./PlayerScreen"), "PlayerScreen");
@@ -28,6 +28,13 @@ export function WatchScreen() {
   useEffect(() => {
     if (listening) close();
   }, [listening, close]);
+  // Leaving the watch route exits fullscreen, while episode transitions keep it.
+  useEffect(
+    () => () => {
+      if (document.fullscreenElement) void document.exitFullscreen?.().catch(() => {});
+    },
+    [],
+  );
   // The run counts episodes that up next played on by themselves in a row
   // without input. It lasts across each episode's player, and "Still
   // watching?" comes after three. Leaving the player ends the run.

@@ -7,12 +7,13 @@ import type { PlayStarted } from "@/api/schemas";
 import { formatClock } from "@/i18n/format";
 import { chapterAt } from "./markers";
 import { spriteFrame } from "./previews";
+import { useEndsAt } from "./useEndsAt";
 
 /** A keyboard's arrows on the bar step this far. */
 const stepMs = 10_000;
 
 /** Where `ms` falls along `span`, as a CSS percentage. */
-export const percent = (ms: number, span: number) => `${span > 0 ? (ms / span) * 100 : 0}%`;
+const percent = (ms: number, span: number) => `${span > 0 ? (ms / span) * 100 : 0}%`;
 
 /** What the bar needs from a play. A cast has no previews, because they stay on the TV. */
 type ScrubSource = Pick<PlayStarted, "durationMs" | "chapters"> & Partial<Pick<PlayStarted, "id" | "previews">>;
@@ -24,8 +25,9 @@ type Props = {
   target?: number;
   /** The slider's thumb, which takes focus. */
   thumbRef?: RefObject<HTMLInputElement | null>;
-  /** "Ends at 9:42 PM", under the time left. */
-  endsAt?: string;
+  /** "Ends at 9:42 PM", under the time left. Ticks only while active. */
+  endsAt?: { rate: number; active: boolean };
+  isDisabled?: boolean;
   onSeek: (positionMs: number) => void;
 };
 
@@ -34,7 +36,7 @@ type Props = {
  * target, it shows the target time, chapter name and preview frame above
  * the bar. A drag's seek happens on release.
  */
-export function ScrubBar({ play, positionMs, target, thumbRef, endsAt, onSeek }: Props) {
+export function ScrubBar({ play, positionMs, target, thumbRef, endsAt, isDisabled = false, onSeek }: Props) {
   const { t } = useLingui();
   const [dragMs, setDragMs] = useState<number | undefined>();
   const durationMs = play.durationMs;
@@ -54,6 +56,7 @@ export function ScrubBar({ play, positionMs, target, thumbRef, endsAt, onSeek }:
           maxValue={durationMs}
           step={stepMs}
           value={shownMs}
+          isDisabled={isDisabled}
           onChange={setDragMs}
           onChangeEnd={(ms) => {
             setDragMs(undefined);
@@ -89,12 +92,18 @@ export function ScrubBar({ play, positionMs, target, thumbRef, endsAt, onSeek }:
           −{formatClock(Math.max(0, durationMs - shownMs))}
         </span>
       </div>
-      {endsAt && (
-        <p data-part="ends-at" className="text-right text-sm text-on-player-muted tabular-nums">
-          {endsAt}
-        </p>
-      )}
+      {endsAt && <EndsAt remainingMs={durationMs - positionMs} rate={endsAt.rate} active={endsAt.active} />}
     </div>
+  );
+}
+
+function EndsAt({ remainingMs, rate, active }: { remainingMs: number; rate: number; active: boolean }) {
+  const label = useEndsAt(remainingMs, rate, 1000, active);
+  if (!label) return null;
+  return (
+    <p data-part="ends-at" className="text-right text-sm text-on-player-muted tabular-nums">
+      {label}
+    </p>
   );
 }
 

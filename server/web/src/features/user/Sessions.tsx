@@ -121,16 +121,14 @@ export function Sessions({ "aria-labelledby": labelledBy, user }: Props) {
                   error={failed ? describeProblem(errorCode(revoke.error)) : undefined}
                   onRetry={() => revoke.variables && revoke.mutate(revoke.variables)}
                 >
-                  {!isTv && (
-                    <Button
-                      size="icon"
-                      variant="ghost"
-                      aria-label={t`Rename`}
-                      onPress={() => setRenaming({ id: s.id, name: s.name })}
-                    >
-                      <Icon name="pencil" />
-                    </Button>
-                  )}
+                  <Button
+                    size="icon"
+                    variant="ghost"
+                    aria-label={t`Rename`}
+                    onPress={() => setRenaming({ id: s.id, name: s.name })}
+                  >
+                    <Icon name="pencil" />
+                  </Button>
                   {!s.current && (
                     <Button
                       size="sm"
@@ -211,7 +209,7 @@ function RenameSessionDialog({ session, onClose }: { session: Pending; onClose: 
         onCancel={onClose}
         error={rename.error}
       >
-        <TextField variant="form" label={t`Name`} name="name" defaultValue={session.name} isRequired maxLength={100} />
+        <TextField label={t`Name`} name="name" defaultValue={session.name} isRequired maxLength={100} />
       </SubmitForm>
     </ModalDialog>
   );

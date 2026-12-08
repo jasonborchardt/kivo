@@ -1,13 +1,14 @@
 import { useSuspenseQuery } from "@tanstack/react-query";
 import { getRouteApi } from "@tanstack/react-router";
 import { type RefObject, useEffect, useEffectEvent, useRef, useState } from "react";
+import { subtitlesOff } from "@/api/playback";
 import type { QualityRequest, WorkDetail } from "@/api/schemas";
 import { currentUserQueries } from "@/api/users";
 import { workQueries } from "@/api/works";
 import { useDocumentTitle } from "@/components/useDocumentTitle";
-import { labelledTitle } from "@/features/browse/WorkCard";
-import { useEndsAt } from "@/features/player/useEndsAt";
+import { labelledTitle } from "@/components/workLabels";
 import { deviceSettings, saveDeviceSettings } from "@/lib/deviceSettings";
+import { focusHandles } from "@/lib/keys";
 import { isTv } from "@/tv/flag";
 import { useOwnTvRemote } from "@/tv/playerState";
 import { AudioSubtitlesMenu, audioSubtitles } from "./AudioSubtitlesMenu";
@@ -17,7 +18,7 @@ import type { PlayerController } from "./engine/controller";
 import { playsAtSpeed } from "./engine/engine";
 import { isLive } from "./engine/reducer";
 import { KeyDispatcher, type KeyInput } from "./keyDispatcher";
-import { backMs, focusHandles, forwardMs, type KeyCommand, keyCommand } from "./keys";
+import { backMs, forwardMs, type KeyCommand, keyCommand } from "./keys";
 import type { SkipMarker } from "./markers";
 import { useSkipMarker } from "./markers";
 import { PlaybackSettingsMenu } from "./PlaybackSettingsMenu";
@@ -40,7 +41,6 @@ import { usePlayerMenus } from "./usePlayerMenus";
 import { useRemoteFocus } from "./useRemoteFocus";
 import { useScrubTarget } from "./useScrubTarget";
 import { useSurfacePointer } from "./useSurfacePointer";
-import { useAudioChoice, useSubtitleChoice } from "./useTrackChoices";
 import { VolumeControl } from "./VolumeControl";
 import { useWatchNavigation } from "./watchSearch";
 
@@ -102,8 +102,9 @@ export function PlayerScreen({ remote = false, autoplayRun, onAutoplayRun }: Pro
   // is pending. Pausing shows them.
   const menus = usePlayerMenus(keys);
   const { menu, searching } = menus;
+  const menuOpen = menu !== undefined || searching;
   const { visible, reveal, hide } = useControlsVisibility(
-    state.status === "playing" && !state.paused && !menu && scrubbing.target === undefined,
+    state.status === "playing" && !state.paused && !menuOpen && scrubbing.target === undefined,
     { remote },
   );
   // A pause shows them however it came: from the controls, the browser's own media keys or the TV.
@@ -120,21 +121,11 @@ export function PlayerScreen({ remote = false, autoplayRun, onAutoplayRun }: Pro
     menus.close();
   };
 
-  // A track choice the play can't show as it is needs a new play at the
-  // same position.
-  const {
-    subtitle,
-    shown,
-    textTrackUrl,
-    track: subtitleTrack,
-    choose: chooseSubtitle,
-    pick: pickSubtitle,
-  } = useSubtitleChoice(play, version, videoRef, run, (trackId) =>
-    control((c) => void c.switchTracks({ subtitleTrackId: trackId })),
-  );
-  const { audioTrackId, choose: chooseAudio } = useAudioChoice(play, run, (trackId) =>
-    control((c) => void c.switchTracks({ audioTrackId: trackId, subtitleTrackId: subtitle })),
-  );
+  const audioTrackId = state.audioTrackId;
+  const subtitle = state.subtitleTrackId ?? subtitlesOff;
+  const shownAudio = play?.tracks.find((t) => t.type === "audio" && t.trackId === audioTrackId);
+  const shownSubtitle = play?.tracks.find((t) => t.type === "subtitle" && t.trackId === subtitle);
+  const subtitleTrack = version?.tracks.find((tr) => tr.type === "subtitle" && tr.id === subtitle);
 
   const upNext = useUpNext({
     nextId,
@@ -165,7 +156,6 @@ export function PlayerScreen({ remote = false, autoplayRun, onAutoplayRun }: Pro
   const overlay = upNext.shows ? "upNext" : marker ? "skip" : undefined;
 
   // Anything that hides the controls, opens a menu over them or takes the media from live cancels a pending scrub.
-  const menuOpen = menu !== undefined || searching;
   const cancelScrub = useEffectEvent(scrubbing.cancel);
   useEffect(() => {
     if (!visible || menuOpen || !live) cancelScrub();
@@ -184,7 +174,7 @@ export function PlayerScreen({ remote = false, autoplayRun, onAutoplayRun }: Pro
       live,
       overlay,
       stillWatching: upNext.stillWatching,
-      menuOpen: menu !== undefined || searching,
+      menuOpen,
     },
     keys,
   );
@@ -249,7 +239,14 @@ export function PlayerScreen({ remote = false, autoplayRun, onAutoplayRun }: Pro
     fullscreen: toggleFullscreen,
     mute: () => {
       const video = videoRef.current;
-      if (video) video.muted = !video.muted;
+      if (!video) return;
+      reveal();
+      if (video.muted) {
+        video.muted = false;
+        if (video.volume === 0) video.volume = 0.5;
+      } else {
+        video.muted = true;
+      }
     },
     volumeUp: () => stepVolume(videoRef, 0.1, reveal),
     volumeDown: () => stepVolume(videoRef, -0.1, reveal),
@@ -285,7 +282,7 @@ export function PlayerScreen({ remote = false, autoplayRun, onAutoplayRun }: Pro
   };
   const surface = useSurfacePointer({
     visible,
-    menuOpen: menu !== undefined,
+    menuOpen,
     failed: state.status === "error",
     paused: state.paused,
     onInput,
@@ -298,7 +295,6 @@ export function PlayerScreen({ remote = false, autoplayRun, onAutoplayRun }: Pro
   // AVPlay plays only at normal speed, so its play offers no other.
   const atSpeed = play === undefined || playsAtSpeed(play.delivery);
   const speed = atSpeed ? chosenSpeed : 1;
-  const endsAt = useEndsAt(play && play.durationMs - state.positionMs, speed, 1000);
   const tracks =
     play &&
     audioSubtitles(play, version, {
@@ -320,6 +316,7 @@ export function PlayerScreen({ remote = false, autoplayRun, onAutoplayRun }: Pro
       audioTrackId,
       subtitleTrackId: subtitle,
       positionMs: state.positionMs,
+      autoplayCount: autoplayRun,
     };
   });
   useEffect(() => {
@@ -360,7 +357,7 @@ export function PlayerScreen({ remote = false, autoplayRun, onAutoplayRun }: Pro
       previous: previousId ? () => playWork(previousId) : undefined,
       next: nextId ? upNext.playNow : undefined,
     },
-    play ? { positionMs: state.positionMs, durationMs: play.durationMs, paused: state.paused } : undefined,
+    play ? { positionMs: state.positionMs, durationMs: play.durationMs, paused: state.paused, rate: speed } : undefined,
   );
 
   // On TV the player has every key while it's here, except when its play
@@ -378,19 +375,13 @@ export function PlayerScreen({ remote = false, autoplayRun, onAutoplayRun }: Pro
       data-controls={visible ? "shown" : "hidden"}
       data-subtitle-size={device.subtitleSize}
       data-subtitle-background={device.subtitleBackground}
-      className={`fixed inset-0 z-50 overflow-hidden bg-player text-on-player ${visible ? "" : "cursor-none"}`}
+      className={`fixed inset-0 z-50 overflow-hidden bg-player text-on-player ${visible || menuOpen ? "" : "cursor-none"}`}
       onPointerMove={surface.onPointerMove}
       onPointerDown={surface.onPointerDown}
       onClick={surface.onClick}
       onDoubleClick={surface.onDoubleClick}
     >
-      <PlayerVideo
-        videoRef={videoRef}
-        subtitle={subtitle}
-        textTrackUrl={textTrackUrl}
-        subtitleTrack={subtitleTrack}
-        shown={shown}
-      />
+      <PlayerVideo videoRef={videoRef} subtitle={subtitle} subtitleTrack={subtitleTrack} shown={shownSubtitle} />
 
       {(state.status === "loading" || state.status === "buffering" || state.status === "seeking") && <LoadingSpinner />}
 
@@ -413,7 +404,8 @@ export function PlayerScreen({ remote = false, autoplayRun, onAutoplayRun }: Pro
               positionMs={state.positionMs}
               target={scrubbing.target}
               thumbRef={thumbRef}
-              endsAt={endsAt}
+              endsAt={{ rate: speed, active: visible }}
+              isDisabled={!live}
               onSeek={(ms) => control((c) => c.seek(ms))}
             />
           ) : (
@@ -447,11 +439,8 @@ export function PlayerScreen({ remote = false, autoplayRun, onAutoplayRun }: Pro
                       audioTrackId={audioTrackId}
                       subtitle={subtitle}
                       keepOpen={remote}
-                      onAudio={(trackId) => {
-                        reveal();
-                        chooseAudio(trackId);
-                      }}
-                      onSubtitle={chooseSubtitle}
+                      onAudio={(trackId) => control((c) => void c.chooseAudio(trackId))}
+                      onSubtitle={(trackId) => control((c) => void c.chooseSubtitle(trackId))}
                       onSearchSubtitles={() => menus.setSearching(true)}
                       onDialogueBoost={boostDialogue}
                       isOpen={menu === "tracks"}
@@ -486,7 +475,8 @@ export function PlayerScreen({ remote = false, autoplayRun, onAutoplayRun }: Pro
                     play={play}
                     version={version}
                     quality={quality}
-                    subtitle={shown}
+                    audio={shownAudio}
+                    subtitle={shownSubtitle}
                     isOpen={menu === "info"}
                     onOpenChange={menus.openChange("info")}
                     anchorRef={menusRef}
@@ -523,8 +513,7 @@ export function PlayerScreen({ remote = false, autoplayRun, onAutoplayRun }: Pro
           onClose={() => menus.setSearching(false)}
           onDownloaded={(trackId) => {
             menus.setSearching(false);
-            pickSubtitle(trackId);
-            control((c) => void c.switchTracks({ subtitleTrackId: trackId }));
+            control((c) => void c.chooseSubtitle(trackId));
           }}
         />
       )}

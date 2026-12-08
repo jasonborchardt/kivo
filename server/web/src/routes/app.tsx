@@ -1,17 +1,14 @@
 import { useSuspenseQuery } from "@tanstack/react-query";
 import { createRoute, lazyRouteComponent, redirect } from "@tanstack/react-router";
-import { useEffect } from "react";
 import { z } from "zod";
 import { bookQueries } from "@/api/books";
 import { historyQueries } from "@/api/history";
 import { homeQueries } from "@/api/home";
 import { libraryQueries } from "@/api/libraries";
 import { listQueries } from "@/api/lists";
-import type { Library } from "@/api/schemas";
 import { serverQueries } from "@/api/server";
 import { sessionQueries } from "@/api/session";
 import { workQueries } from "@/api/works";
-import { AppShell } from "@/app/AppShell";
 import { LibrarySkeleton, PageSkeleton } from "@/components/Skeleton";
 import { browseSearchSchema, gridRequest, offersCollections, storedBrowse } from "@/features/browse/browseSearch";
 import { LibrariesScreen } from "@/features/browse/LibrariesScreen";
@@ -21,6 +18,7 @@ import { detailSearchSchema } from "@/features/detail/detailSearch";
 import { HomeScreen } from "@/features/home/HomeScreen";
 import { BookPlayerProvider } from "@/features/player/book/BookPlayer";
 import { watchSearchSchema } from "@/features/player/watchSearch";
+import { AppShell } from "@/features/shell/AppShell";
 import { requireSignIn } from "./auth";
 import { rootRoute } from "./root";
 
@@ -41,11 +39,6 @@ export const authedRoute = createRoute({
 });
 
 function AuthedLayout() {
-  // What this browser can play is measured once it's idle after sign-in,
-  // so Play doesn't wait for it.
-  useEffect(() => {
-    void import("@/features/player/engine/capabilities").then((m) => m.reportWhenIdle());
-  }, []);
   return (
     <BookPlayerProvider>
       <AppShell />
@@ -98,14 +91,15 @@ export const libraryRoute = createRoute({
       // libraries has. The collections' first page says whether the
       // Collections tab shows.
       const libraries = libraryQueries.list();
-      void queryClient.prefetchQuery(libraries).then(() => {
-        const library = queryClient
-          .getQueryData<{ items: Library[] }>(libraries.queryKey)
-          ?.items.find((l) => l.id === libraryId);
-        if (!library) return;
-        void queryClient.prefetchQuery(workQueries.browsePage(gridRequest(library, deps.search, user.admin), 0));
-        if (offersCollections(library)) void queryClient.prefetchQuery(workQueries.collectionsPage(libraryId, 0));
-      });
+      void queryClient
+        .ensureQueryData(libraries)
+        .then(({ items }) => {
+          const library = items.find((l) => l.id === libraryId);
+          if (!library) return;
+          void queryClient.prefetchQuery(workQueries.browsePage(gridRequest(library, deps.search, user.admin), 0));
+          if (offersCollections(library)) void queryClient.prefetchQuery(workQueries.collectionsPage(libraryId, 0));
+        })
+        .catch(() => {});
     }
   },
   // Another library is a new page, with fresh state.
@@ -174,6 +168,7 @@ export const workRoute = createRoute({
       () => {},
     );
   },
+  remountDeps: ({ params }) => params.workId,
   pendingComponent: WorkPending,
   component: WorkScreen,
 });

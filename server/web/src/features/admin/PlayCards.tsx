@@ -12,11 +12,11 @@ import { Icon } from "@/components/Icon";
 import { ModalDialog, useDismissal } from "@/components/ModalDialog";
 import { SubmitForm } from "@/components/SubmitForm";
 import { TextField } from "@/components/TextField";
-import { TranscodeDiagnostics } from "@/components/TranscodeDiagnostics";
 import { codecName, hdrName, output, trackBrief, trackChange, transcodeOutput } from "@/components/trackLabels";
-import { episodeCode } from "@/features/browse/WorkCard";
+import { episodeCode } from "@/components/workLabels";
 import { formatBitrate, formatClock, formatTimeOfDay, formatTimes } from "@/i18n/format";
 import { describeReason, methodLabel, mismatchLabel, playMethod } from "@/i18n/playback";
+import { TranscodeDiagnostics } from "./TranscodeDiagnostics";
 
 // The Overview's play cards. Each shows the artwork with the play state,
 // the method and the progress over it, then what is playing, who is
@@ -233,7 +233,6 @@ function StopForm({ play, onCancel, onStopped }: { play: Play; onCancel: () => v
         <Trans>The viewer can resume from where it stopped.</Trans>
       </p>
       <TextField
-        variant="form"
         label={t`Message to the viewer (optional)`}
         value={message}
         onChange={setMessage}
@@ -640,12 +639,15 @@ function useLeaving(plays: Play[]): Shown[] {
     setSource(plays);
     setShown(merge(shown, plays));
   }
-  const leaving = shown.some((s) => s.leaving);
+  const leavingIds = shown
+    .filter((s) => s.leaving)
+    .map((s) => s.play.id)
+    .join(",");
   useEffect(() => {
-    if (!leaving) return;
+    if (!leavingIds) return;
     const timer = setTimeout(() => setShown((list) => list.filter((s) => !s.leaving)), leaveMs);
     return () => clearTimeout(timer);
-  }, [leaving]);
+  }, [leavingIds]);
   return shown;
 }
 

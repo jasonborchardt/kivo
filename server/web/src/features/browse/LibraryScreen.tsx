@@ -1,19 +1,17 @@
 import { Trans, useLingui } from "@lingui/react/macro";
-import { useQueries, useQuery } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { getRouteApi, useLocation } from "@tanstack/react-router";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { Button as AriaButton } from "react-aria-components";
 import { useLibrary } from "@/api/libraries";
 import type { LetterStart, Library } from "@/api/schemas";
 import { useIsAdmin } from "@/api/users";
-import { type GridPageQuery, gridPageSize, gridPages, workQueries } from "@/api/works";
+import { type GridPageQuery, workQueries } from "@/api/works";
 import type { ArtworkShape } from "@/components/Artwork";
 import { Banner } from "@/components/Banner";
 import { Button } from "@/components/Button";
-import { Chip } from "@/components/Chip";
 import { EmptyState } from "@/components/EmptyState";
 import { Icon } from "@/components/Icon";
-import { LetterRail, letterAt, letterOffset, type RailLetter } from "@/components/LetterRail";
 import { LoadError } from "@/components/LoadError";
 import { CountSkeleton, GridSkeleton, LibrarySkeleton, NumberSkeleton } from "@/components/Skeleton";
 import { useDocumentTitle } from "@/components/useDocumentTitle";
@@ -34,14 +32,16 @@ import {
   useBrowseSearch,
   videoSorts,
 } from "./browseSearch";
+import { Chip } from "./Chip";
 import { CountNoun, SortMenu, useEmptyTitle, useSortWords } from "./CountLine";
 import { FilterPanel, useFilterValues } from "./FilterPanel";
 import { filterChips } from "./filterChips";
 import { AuthorCard, BookSeriesCard, CollectionCard } from "./GroupCard";
+import { LetterRail, letterAt, letterOffset, type RailLetter } from "./LetterRail";
 import { ListRow, SelectableCard, SelectionBar } from "./LibrarySelection";
 import { LibrarySwitcher } from "./LibrarySwitcher";
 import { useBrowseLabels } from "./useBrowseLabels";
-import { type GridHandle, type GridRange, useRefetchFailed, VirtualGrid } from "./VirtualGrid";
+import { type GridHandle, usePagedGrid, VirtualGrid } from "./VirtualGrid";
 import { WorkCard } from "./WorkCard";
 
 const libraryRoute = getRouteApi("/authed/libraries/$libraryId");
@@ -111,12 +111,10 @@ function LibraryView({ library }: { library: Library }) {
   const chips = filterChips(search, labels, isAdmin, values.narrator);
   // The header's controls take focus once the grid has first shown, so the
   // screen's initial focus is the grid's first card, not a control above it.
-  // A read that failed counts as shown, so the header is still reachable,
-  // and each library waits for its own.
-  const [shownFor, setShownFor] = useState<string>();
+  // A read that failed counts as shown, so the header is still reachable.
+  const [shown, setShown] = useState(false);
   const settled = (first !== undefined || firstRead.isError) && sectionsSettled;
-  if (settled && shownFor !== libraryId) setShownFor(libraryId);
-  const shown = shownFor === libraryId;
+  if (settled && !shown) setShown(true);
 
   // The Collections tab and an audiobooks library's Authors and Series tabs
   // list collections, people and series by name, with no sort, filters or
@@ -401,22 +399,11 @@ function LibraryGrid<P extends GridPage>({
   letterSort,
   oneFilter,
   renderCard,
-  renderListRow = () => null,
+  renderListRow,
 }: GridProps<P>) {
   const { t } = useLingui();
   const [search, setSearch] = useBrowseSearch();
-  const [range, setRange] = useState<GridRange>({ start: 0, end: 0, top: 0, topEnd: 0, settles: 0 });
-  const total = totalOf(first);
-  // The pages of the items around where the grid settles.
-  const indexes = gridPages(range.start, range.end, total);
-  const rest = useQueries({ queries: indexes.map(page) });
-  useRefetchFailed(rest, range.settles);
-  const pages = new Map([[0, first], ...indexes.map((i, k) => [i, rest[k]?.data] as const)]);
-  // Every item of the result. An item is undefined until its page loads.
-  const items: (P["items"][number] | undefined)[] = Array.from(
-    { length: total },
-    (_, i) => pages.get(Math.floor(i / gridPageSize))?.items[i % gridPageSize],
-  );
+  const { items, total, range, setRange } = usePagedGrid(first, page);
   const grid = useRef<GridHandle>(null);
   const emptyTitle = useEmptyTitle(library.kind, search.tab, search, oneFilter);
 
