@@ -20,14 +20,13 @@ import (
 	"testing"
 	"time"
 
-	"github.com/mmcdole/kivo/internal/store"
-
 	"github.com/mmcdole/kivo/internal/api/internal/gen"
 	"github.com/mmcdole/kivo/internal/catalog"
 	"github.com/mmcdole/kivo/internal/id"
 	"github.com/mmcdole/kivo/internal/identify"
 	"github.com/mmcdole/kivo/internal/query"
 	"github.com/mmcdole/kivo/internal/scan"
+	"github.com/mmcdole/kivo/internal/store"
 	"github.com/mmcdole/kivo/internal/tasks"
 	"github.com/mmcdole/kivo/internal/users"
 )
@@ -252,11 +251,11 @@ func TestUsersAndInvites(t *testing.T) {
 	// The guard rails. An admin can't do this to their own user, or to the
 	// last admin.
 	for _, body := range []map[string]any{{"admin": false}, {"disabled": true}} {
-		if w := e.do("PATCH", "/api/v1/users/"+admin, e.adminToken, body); w.Code != http.StatusConflict || problemCode(w) != codeOwnUser {
+		if w := e.do("PATCH", "/api/v1/users/"+admin, e.adminToken, body); w.Code != http.StatusConflict || problemCode(w) != "ownUser" {
 			t.Errorf("%v on oneself: %d %s", body, w.Code, problemCode(w))
 		}
 	}
-	if w := e.do("DELETE", "/api/v1/users/"+admin, e.adminToken, nil); w.Code != http.StatusConflict || problemCode(w) != codeOwnUser {
+	if w := e.do("DELETE", "/api/v1/users/"+admin, e.adminToken, nil); w.Code != http.StatusConflict || problemCode(w) != "ownUser" {
 		t.Errorf("deleting oneself: %d %s", w.Code, problemCode(w))
 	}
 	if w := e.do("DELETE", "/api/v1/users/"+id, e.adminToken, nil); w.Code != http.StatusNoContent {
@@ -601,6 +600,11 @@ func TestBrowseAndDetail(t *testing.T) {
 	}
 	if r := e.libraryValues(e.lib, "contentRating"); !slices.Equal(r, []string{"R"}) {
 		t.Errorf("the library's content ratings %v", r)
+	}
+	for _, libID := range []id.ID{e.lib, id.New()} {
+		if w := e.do("GET", "/api/v1/work-fields/contentRating/values?library="+libID.String(), e.nobodyToken, nil); w.Code != http.StatusNotFound {
+			t.Errorf("ungranted/nonexistent contentRating values (%s): %d %s", libID, w.Code, w.Body.String())
+		}
 	}
 	page = decode[list](t, grid(map[string]any{"where": allOf([]string{"contentRating", "anyOf", "R", "PG"})}))
 	if len(page.Items) != 1 || page.Items[0]["id"] != e.heat.Work.String() || page.Items[0]["contentRating"] != "R" {

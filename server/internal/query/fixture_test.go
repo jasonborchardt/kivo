@@ -7,8 +7,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/mmcdole/kivo/internal/store"
-
 	"github.com/mmcdole/kivo/internal/activity"
 	"github.com/mmcdole/kivo/internal/catalog"
 	"github.com/mmcdole/kivo/internal/catalog/catalogtest"
@@ -16,6 +14,7 @@ import (
 	"github.com/mmcdole/kivo/internal/events"
 	"github.com/mmcdole/kivo/internal/id"
 	"github.com/mmcdole/kivo/internal/query"
+	"github.com/mmcdole/kivo/internal/store"
 	"github.com/mmcdole/kivo/internal/users"
 	"github.com/mmcdole/kivo/internal/userstate"
 )
@@ -70,7 +69,7 @@ type household struct {
 
 func newHousehold(t *testing.T) *household {
 	t.Helper()
-	h := &household{t: t, b: catalogtest.New(t), names: map[id.ID]string{{}: "none"}}
+	h := &household{t: t, b: catalogtest.New(t, catalog.Options{OnPersonMerge: userstate.MovePersonInQueries}), names: map[id.ID]string{{}: "none"}}
 	h.q = query.New(h.b.DB)
 	settings, err := config.Open(context.Background(), h.b.DB, config.Options{})
 	if err != nil {
@@ -430,7 +429,7 @@ func (h *household) collectionOf(work id.ID) id.ID {
 // library.
 func (h *household) viewer(name string, u users.NewUser) users.Viewer {
 	h.t.Helper()
-	svc := users.New(h.b.DB, events.NewBus())
+	svc := users.New(h.b.DB)
 	u.Username = name
 	if len(u.Grants.Libraries) == 0 {
 		u.Grants.All = true
@@ -450,7 +449,7 @@ func (h *household) viewer(name string, u users.NewUser) users.Viewer {
 
 func (h *household) mustViewer(user id.ID) users.Viewer {
 	h.t.Helper()
-	v, err := users.New(h.b.DB, events.NewBus()).Viewer(context.Background(), user)
+	v, err := users.New(h.b.DB).Viewer(context.Background(), user)
 	if err != nil {
 		h.t.Fatal(err)
 	}

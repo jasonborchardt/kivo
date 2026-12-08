@@ -6,13 +6,11 @@ import (
 	"reflect"
 	"testing"
 
-	"github.com/mmcdole/kivo/internal/store"
-
 	"github.com/mmcdole/kivo/internal/catalog"
 	"github.com/mmcdole/kivo/internal/catalog/catalogtest"
-	"github.com/mmcdole/kivo/internal/events"
 	"github.com/mmcdole/kivo/internal/fault"
 	"github.com/mmcdole/kivo/internal/id"
+	"github.com/mmcdole/kivo/internal/store"
 	"github.com/mmcdole/kivo/internal/users"
 )
 
@@ -362,7 +360,7 @@ func TestEditBooksRefuses(t *testing.T) {
 // admin returns the Viewer of a new admin who sees every library.
 func admin(t *testing.T, b *catalogtest.Builder) users.Viewer {
 	t.Helper()
-	svc := users.New(b.DB, events.NewBus())
+	svc := users.New(b.DB)
 	var u users.User
 	b.Write(func(ctx context.Context, tx *store.Tx) error {
 		var err error

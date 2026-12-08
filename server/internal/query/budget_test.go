@@ -269,7 +269,7 @@ func percentiles(read func() error) (p50, p95 time.Duration, err error) {
 // scanWriter writes batches of 500 new files, as a scan of a large folder
 // does, until stopped.
 func scanWriter(t *testing.T, db *store.DB, folder id.ID) (stop func()) {
-	cat := catalog.New(db, events.NewBus())
+	cat := catalog.New(db, events.NewBus(), catalog.Options{})
 	ctx, cancel := context.WithCancel(context.Background())
 	var wg sync.WaitGroup
 	wg.Go(func() {
@@ -319,7 +319,7 @@ var (
 // catalog one at a time would take minutes.
 func generate(t *testing.T, db *store.DB, s shape) (movies, shows, moviesFolder id.ID) {
 	t.Helper()
-	cat := catalog.New(db, events.NewBus())
+	cat := catalog.New(db, events.NewBus(), catalog.Options{})
 	var showsFolder id.ID
 	// Where the works elsewhere go: the first libraries when there are none.
 	var movies2, shows2, moviesFolder2, showsFolder2 id.ID
@@ -451,7 +451,7 @@ func generate(t *testing.T, db *store.DB, s shape) (movies, shows, moviesFolder 
 // with every library, or a user granted libs.
 func budgetViewer(t *testing.T, db *store.DB, name string, libs ...id.ID) users.Viewer {
 	t.Helper()
-	svc := users.New(db, events.NewBus())
+	svc := users.New(db)
 	var user id.ID
 	err := db.Write(context.Background(), func(ctx context.Context, tx *store.Tx) error {
 		slices.SortFunc(libs, func(a, b id.ID) int { return slices.Compare(a[:], b[:]) })
@@ -509,8 +509,7 @@ func smartViewer(t *testing.T, db *store.DB, q *query.Service, libs ...id.ID) (u
 	v := budgetViewer(t, db, "smart", libs...)
 	bus := events.NewBus()
 	t.Cleanup(bus.Close)
-	svc := users.New(db, bus)
-	state := userstate.New(db, userstate.Deps{Events: bus})
+	state := userstate.New(db, userstate.Deps{Catalog: catalog.New(db, bus, catalog.Options{}), Events: bus})
 	var out []smartList
 	for _, d := range smartDefs() {
 		saved, err := d.q.Saved()
@@ -548,12 +547,12 @@ func smartViewer(t *testing.T, db *store.DB, q *query.Service, libs ...id.ID) (u
 	if err != nil {
 		t.Fatal(err)
 	}
-	var layout []users.HomeRow
+	var layout []userstate.HomeRow
 	for _, r := range rows {
 		i := slices.IndexFunc(out, func(l smartList) bool { return l.id == r.List.ID })
-		layout = append(layout, users.HomeRow{ID: r.ID, Shown: r.Shown || i >= 0 && i < 5})
+		layout = append(layout, userstate.HomeRow{ID: r.ID, Shown: r.Shown || i >= 0 && i < 5})
 	}
-	if err := svc.SetHomeRows(ctx, v, layout); err != nil {
+	if err := state.SetHomeRows(ctx, v, layout); err != nil {
 		t.Fatal(err)
 	}
 	return v, out

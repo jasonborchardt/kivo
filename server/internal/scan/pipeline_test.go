@@ -11,10 +11,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/mmcdole/kivo/internal/store"
-
-	"github.com/mmcdole/kivo/internal/scan"
-
 	"github.com/mmcdole/kivo/internal/activity"
 	"github.com/mmcdole/kivo/internal/catalog"
 	"github.com/mmcdole/kivo/internal/catalog/catalogtest"
@@ -25,6 +21,8 @@ import (
 	"github.com/mmcdole/kivo/internal/media/ffmpeg"
 	"github.com/mmcdole/kivo/internal/metadata"
 	"github.com/mmcdole/kivo/internal/query"
+	"github.com/mmcdole/kivo/internal/scan"
+	"github.com/mmcdole/kivo/internal/store"
 	"github.com/mmcdole/kivo/internal/tasks"
 	"github.com/mmcdole/kivo/internal/users"
 	"github.com/mmcdole/kivo/internal/userstate"
@@ -243,7 +241,7 @@ func newPipeline(t *testing.T, ffmpegBin, ffprobeBin string) *pipeline {
 	p.s = scan.New(b.DB, scan.Deps{
 		Catalog: b.Catalog, Tasks: discard{}, Prober: runner, Settings: cfg, Identifier: p.id, Previews: noPreviews{}, Subtitles: noSubtitles{},
 	}, scan.Options{})
-	svc := users.New(b.DB, events.NewBus())
+	svc := users.New(b.DB)
 	var user users.User
 	b.Write(func(ctx context.Context, tx *store.Tx) error {
 		user, err = svc.CreateUser(ctx, tx, users.NewUser{Username: "admin", Admin: true, Grants: users.Grants{All: true}})

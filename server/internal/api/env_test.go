@@ -22,8 +22,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/mmcdole/kivo/internal/store"
-
 	"github.com/mmcdole/kivo/internal/activity"
 	"github.com/mmcdole/kivo/internal/auth"
 	"github.com/mmcdole/kivo/internal/cachedir"
@@ -41,6 +39,7 @@ import (
 	"github.com/mmcdole/kivo/internal/previews"
 	"github.com/mmcdole/kivo/internal/query"
 	"github.com/mmcdole/kivo/internal/scan"
+	"github.com/mmcdole/kivo/internal/store"
 	"github.com/mmcdole/kivo/internal/subtitles"
 	"github.com/mmcdole/kivo/internal/tasks"
 	"github.com/mmcdole/kivo/internal/transcode"
@@ -219,7 +218,7 @@ func (n newer) Newer() (kivoversion.Release, bool) { return kivoversion.Release(
 
 func newEnv(t *testing.T, o serving) *env {
 	t.Helper()
-	e := &env{t: t, b: catalogtest.New(t), logs: &logBuffer{}}
+	e := &env{t: t, b: catalogtest.New(t, catalog.Options{OnPersonMerge: userstate.MovePersonInQueries}), logs: &logBuffer{}}
 	db := e.b.DB
 	settings, err := config.Open(ctx, db, config.Options{})
 	if err != nil {
@@ -228,7 +227,7 @@ func newEnv(t *testing.T, o serving) *env {
 	bus := events.NewBus()
 	t.Cleanup(bus.Close)
 	e.d = Deps{
-		Catalog: e.b.Catalog, Users: users.New(db, bus), Query: query.New(db), Settings: settings,
+		Catalog: e.b.Catalog, Users: users.New(db), Query: query.New(db), Settings: settings,
 		Tasks: tasks.New(db, settings, events.NewBus(), tasks.Options{}), Events: bus,
 		Logs: NewLogs(1000, nil),
 	}
@@ -236,7 +235,6 @@ func newEnv(t *testing.T, o serving) *env {
 	e.d.Activity = activity.New(db, events.NewBus())
 	e.d.Auth = auth.New(db, auth.Deps{Users: e.d.Users, Settings: settings, Activity: e.d.Activity, OnUserCreated: userstate.CreateMyList})
 	e.d.Metadata = metadata.New(db, metadata.Deps{Catalog: e.b.Catalog, Imager: fakeImager{}, Settings: e.d.Settings, Events: e.d.Events, Tasks: e.asks, CacheDir: t.TempDir(), ImageDir: t.TempDir()}, metadata.Options{})
-	e.b.Catalog.OnPersonMerge(userstate.MovePersonInQueries)
 	e.d.Userstate = userstate.New(db, userstate.Deps{Catalog: e.b.Catalog, Settings: settings, Activity: e.d.Activity, Events: e.d.Events})
 	e.cache = t.TempDir()
 	e.d.Markers = markers.New(db, markers.Deps{Catalog: e.b.Catalog, Media: noMedia{}, Tasks: e.asks, CacheDir: e.cache})
@@ -261,10 +259,10 @@ func newEnv(t *testing.T, o serving) *env {
 	}
 	e.d.Accelerators = noMedia{}
 	e.d.Playback = playback.New(db, playback.Deps{
-		Catalog: e.b.Catalog, Users: e.d.Users, Auth: e.d.Auth, Userstate: e.d.Userstate, Transcoder: tc, Settings: e.d.Settings, Markers: e.d.Markers, Tasks: e.asks,
+		Catalog: e.b.Catalog, Users: e.d.Users, Auth: e.d.Auth, Userstate: e.d.Userstate, Transcoder: tc, Settings: e.d.Settings, Markers: e.d.Markers,
 		Activity: e.d.Activity, Subtitles: e.d.Subtitles, Previews: pv, Accelerators: e.d.Accelerators, Events: e.d.Events,
 	})
-	e.d.Downloads = playback.NewDownloads(e.d.Playback)
+	e.d.Downloads = playback.NewDownloads(e.d.Playback, e.asks)
 	for _, ts := range [][]tasks.Task{e.d.Scan.Tasks(), e.d.Identify.Tasks(), e.d.Metadata.Tasks(), pv.Tasks(), e.d.Markers.Tasks(), e.d.Subtitles.Tasks(), e.d.Downloads.Tasks(), e.b.Catalog.Tasks()} {
 		for _, task := range ts {
 			e.d.Tasks.Add(task)

@@ -13,21 +13,11 @@ import (
 	"time"
 	"unicode"
 
-	"github.com/mmcdole/kivo/internal/store"
-
 	"golang.org/x/text/unicode/norm"
 
 	"github.com/mmcdole/kivo/internal/catalog"
 	"github.com/mmcdole/kivo/internal/id"
 )
-
-// asinPattern matches an ASIN: ten capital letters and digits.
-const asinPattern = `[A-Z0-9]{10}`
-
-var asin = regexp.MustCompile(`^` + asinPattern + `$`)
-
-// IsASIN reports whether s is an ASIN.
-func IsASIN(s string) bool { return asin.MatchString(s) }
 
 // SearchBooks returns the book provider's matches for a "Fix match" search,
 // in the provider's order. It searches the provider's store for the content
@@ -86,27 +76,6 @@ func bookMatch(b providerBook) Match {
 		m.Duration = *b.Duration
 	}
 	return m
-}
-
-// MatchBook is "Fix match" for a book. In one write, it sets and locks the
-// book's ASIN, as an admin's edit does, and asks for the book's refresh.
-func (s *Service) MatchBook(ctx context.Context, work id.ID, asin string) error {
-	if !IsASIN(asin) {
-		return fmt.Errorf("%w: %q is no ASIN", catalog.ErrInvalid, asin)
-	}
-	w, err := s.deps.Catalog.Work(ctx, work)
-	if err != nil {
-		return err
-	}
-	if w.Kind != catalog.KindBook {
-		return fmt.Errorf("%w: a %s isn't a book", catalog.ErrInvalid, w.Kind)
-	}
-	return s.db.Write(ctx, func(ctx context.Context, tx *store.Tx) error {
-		if err := s.deps.Catalog.SetASIN(ctx, tx, work, asin); err != nil {
-			return err
-		}
-		return s.due(ctx, tx, []id.ID{work})
-	})
 }
 
 // acceptBook accepts a search result whose running time is within the
@@ -206,7 +175,7 @@ func plainText(s string) string {
 type bookDescription struct {
 	meta    *catalog.WorkMetadata
 	cover   *embeddedCover
-	found   *found // holds the provider's cover
+	remotes map[string][]remoteImage // holds the provider's cover
 	authors []*providerAuthor
 	// later is the provider's outage, if any. The refresh then writes what
 	// the files say, keeps what the provider gave before, and runs again.
@@ -235,7 +204,7 @@ func (s *Service) describeBook(ctx context.Context, w catalog.Work, country stri
 	}
 	fillBook(m, b, provAudible)
 	if b != nil && b.Cover != nil {
-		out.found = &found{artwork: map[string][]remoteImage{artworkPoster: {{provider: provAudible, url: *b.Cover}}}}
+		out.remotes = map[string][]remoteImage{artworkPoster: {{provider: provAudible, url: *b.Cover}}}
 	}
 	for _, a := range authors {
 		for _, ids := range m.Book.AuthorIDs {
@@ -408,7 +377,7 @@ func (s *Service) keepBook(ctx context.Context, w catalog.Work, out *bookDescrip
 	}
 	for _, r := range rows {
 		if r.Kind == artworkPoster && r.Source == sourceProvider {
-			out.found = &found{artwork: map[string][]remoteImage{artworkPoster: {{provider: provAudible, url: r.Origin}}}}
+			out.remotes = map[string][]remoteImage{artworkPoster: {{provider: provAudible, url: r.Origin}}}
 		}
 	}
 	return nil

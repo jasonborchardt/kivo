@@ -10,12 +10,10 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	"github.com/mmcdole/kivo/internal/store"
-
 	"github.com/mmcdole/kivo/internal/catalog"
 	"github.com/mmcdole/kivo/internal/id"
-	"github.com/mmcdole/kivo/internal/metadata"
 	"github.com/mmcdole/kivo/internal/parse"
+	"github.com/mmcdole/kivo/internal/store"
 )
 
 // classifyBooks makes a book's folder one book. Every audio file in it,
@@ -32,7 +30,7 @@ func classifyBooks(folder string, files []file) []*unit {
 		subject = "|" + parts[0].Rel
 	}
 	return []*unit{{
-		subject: subject, kind: catalog.KindBook, title: metadata.BookTitle(parts[0].Rel, parts[0].tags),
+		subject: subject, kind: catalog.KindBook, title: parse.BookTitle(parts[0].Rel, parts[0].tags),
 		versions: []*entry{{parts: parts}},
 	}}
 }

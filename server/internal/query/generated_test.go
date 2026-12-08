@@ -111,7 +111,7 @@ func blobID(letter byte, n int) id.ID {
 // generate does.
 func newGenerated(t *testing.T, db *store.DB) *generated {
 	t.Helper()
-	cat := catalog.New(db, events.NewBus())
+	cat := catalog.New(db, events.NewBus(), catalog.Options{})
 	libs := map[string]id.ID{}
 	now := time.Now()
 	err := db.Write(context.Background(), func(ctx context.Context, tx *store.Tx) error {
@@ -220,7 +220,7 @@ func newGenerated(t *testing.T, db *store.DB) *generated {
 	}
 
 	g := &generated{db: db, libs: libs}
-	svc := users.New(db, events.NewBus())
+	svc := users.New(db)
 	sorted := func(names ...string) []id.ID {
 		out := make([]id.ID, len(names))
 		for i, n := range names {

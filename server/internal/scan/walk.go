@@ -12,12 +12,11 @@ import (
 	"strings"
 	"time"
 
-	"github.com/mmcdole/kivo/internal/store"
-
 	"github.com/mmcdole/kivo/internal/activity"
 	"github.com/mmcdole/kivo/internal/catalog"
 	"github.com/mmcdole/kivo/internal/id"
 	"github.com/mmcdole/kivo/internal/scan/dbq"
+	"github.com/mmcdole/kivo/internal/store"
 )
 
 // dirState is what a run learned about one listed directory. It is
@@ -183,7 +182,7 @@ func (r *run) readEntries(ctx context.Context, dir string) (dirEntries, bool) {
 			// os.Root refuses links that leave the folder, so those are
 			// skipped.
 			if info, err = fs.Stat(r.fsys, rel); err != nil {
-				activity.Record(r.s.deps.Problems, ctx, activity.Problem{
+				r.s.deps.Problems.Record(ctx, activity.Problem{
 					Component: "scan", Code: "symlinkSkipped", Severity: activity.Info, RaisedAt: time.Now(),
 					Message: fmt.Sprintf("Skipped %s in %s: the symlink points outside the library folder.", rel, r.folder.Path),
 				})

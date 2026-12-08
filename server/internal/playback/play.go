@@ -2,7 +2,6 @@ package playback
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -10,14 +9,13 @@ import (
 	"slices"
 	"time"
 
-	"github.com/mmcdole/kivo/internal/store"
-
 	"github.com/mmcdole/kivo/internal/activity"
 	"github.com/mmcdole/kivo/internal/auth"
 	"github.com/mmcdole/kivo/internal/catalog"
 	"github.com/mmcdole/kivo/internal/id"
 	"github.com/mmcdole/kivo/internal/markers"
 	"github.com/mmcdole/kivo/internal/media"
+	"github.com/mmcdole/kivo/internal/store"
 	"github.com/mmcdole/kivo/internal/transcode"
 	"github.com/mmcdole/kivo/internal/users"
 )
@@ -242,16 +240,6 @@ func (pl *play) transcodesAll() bool {
 		}
 	}
 	return true
-}
-
-// probed returns a stored track as the probe described it.
-func probed(t catalog.Track) media.Track {
-	var mt media.Track
-	if err := json.Unmarshal(t.Info, &mt); err != nil {
-		mt = media.Track{Kind: media.TrackKind(t.Type), Codec: media.Codec(t.Codec)}
-	}
-	mt.Index = t.Index
-	return mt
 }
 
 // open starts the play's transcode, if its decision needs one, before

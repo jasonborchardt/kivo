@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -175,6 +176,7 @@ func run(ctx context.Context, boot config.Bootstrap, logs *api.Logs, bus *events
 // A callback is used only where a direct call would close a cycle or go up
 // a layer:
 //   - The runner's callback records a run's end in activity.
+//   - The catalog callback updates smart lists when two people merge.
 //   - The auth callback creates a new user's default list in userstate.
 //   - The settings callback notifies the watcher and the advertisement,
 //     which are built after settings and reached through s.
@@ -205,9 +207,8 @@ func newServer(ctx context.Context, boot config.Bootstrap, logs *api.Logs, bus *
 	logTool(ctx, boot.FFprobe)
 	s.activity = activity.New(db, bus)
 	s.runner = tasks.New(db, s.settings, bus, tasks.Options{Ended: s.activity.TaskRunEnded})
-	s.catalog = catalog.New(db, bus)
-	s.catalog.OnPersonMerge(userstate.MovePersonInQueries)
-	s.users = users.New(db, bus)
+	s.catalog = catalog.New(db, bus, catalog.Options{OnPersonMerge: userstate.MovePersonInQueries})
+	s.users = users.New(db)
 	s.auth = auth.New(db, auth.Deps{Users: s.users, Settings: s.settings, Activity: s.activity, OnUserCreated: userstate.CreateMyList})
 	s.query = query.New(db)
 	s.userstate = userstate.New(db, userstate.Deps{Catalog: s.catalog, Settings: s.settings, Activity: s.activity, Events: bus})
@@ -235,8 +236,11 @@ func newServer(ctx context.Context, boot config.Bootstrap, logs *api.Logs, bus *
 	}
 	s.metadata = metadata.New(db, metadata.Deps{
 		Catalog: s.catalog, Imager: s.ffmpeg, Settings: s.settings, Events: bus, Tasks: s.runner,
-		CacheDir: boot.CacheDir, ImageDir: filepath.Join(boot.DataDir, "images"), Problems: s.activity.RecordProblem,
-	}, metadata.Options{Audible: os.Getenv("KIVO_AUDIBLE") != "false", TMDbKey: boot.TMDbKey})
+		CacheDir: boot.CacheDir, ImageDir: filepath.Join(boot.DataDir, "images"), Room: cacheRoom, Problems: s.activity.RecordProblem,
+	}, metadata.Options{
+		Audible: os.Getenv("KIVO_AUDIBLE") != "false", // test-only env switch, intentionally outside server.toml
+		TMDbKey: cmp.Or(boot.TMDbKey, metadata.BuiltinTMDbKey),
+	})
 	s.previews = previews.New(db, previews.Deps{Catalog: s.catalog, Media: s.ffmpeg, Tasks: s.runner, CacheDir: boot.CacheDir, Room: cacheRoom})
 	s.subtitles = subtitles.New(db, subtitles.Deps{
 		Catalog: s.catalog, Users: s.users, Userstate: s.userstate, Settings: s.settings, Media: s.ffmpeg, Tasks: s.runner,
@@ -263,10 +267,10 @@ func newServer(ctx context.Context, boot config.Bootstrap, logs *api.Logs, bus *
 		return nil, fmt.Errorf("set up transcoding: %w", err)
 	}
 	s.playback = playback.New(db, playback.Deps{
-		Catalog: s.catalog, Users: s.users, Auth: s.auth, Userstate: s.userstate, Transcoder: tc, Settings: s.settings, Markers: s.markers, Tasks: s.runner,
+		Catalog: s.catalog, Users: s.users, Auth: s.auth, Userstate: s.userstate, Transcoder: tc, Settings: s.settings, Markers: s.markers,
 		Activity: s.activity, Subtitles: s.subtitles, Previews: s.previews, Accelerators: s.ffmpeg, Events: bus,
 	})
-	s.downloads = playback.NewDownloads(s.playback)
+	s.downloads = playback.NewDownloads(s.playback, s.runner)
 
 	for _, t := range s.tasks() {
 		s.runner.Add(t)

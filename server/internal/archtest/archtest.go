@@ -113,14 +113,14 @@ var owns = map[string][]string{
 	"tasks":    {"task"},
 	"activity": {"activity"},
 	"config":   {"setting"},
-	"users":    {"user", "library_grant", "user_library", "user_home_row"},
+	"users":    {"user", "library_grant", "user_library"},
 	"auth":     {"credential", "session", "api_key", "cast_token", "invite", "invite_library"},
 	"catalog": {"library", "library_folder", "media_file", "media_track", "media_chapter", "media_attachment", "work", "work_library",
 		"work_external_id", "media_version", "media_version_work", "person", "person_external_id", "credit", "genre", "work_genre",
 		"tag", "work_tag", "company", "work_company", "collection", "collection_work", "collection_fts", "work_fts", "person_fts",
 		"book", "book_series", "book_series_book", "trailer", "work_recommendation"},
 	"metadata":  {"provider_cache", "image", "work.refreshed_at", "work.refresh_error"},
-	"userstate": {"user_state", "play_event", "track_choice", "list", "list_work"},
+	"userstate": {"user_state", "play_event", "track_choice", "list", "list_work", "user_home_row"},
 	"scan": {"scan_dir", "scan_folder", "media_file.probed", "media_file.probe_error",
 		"library_folder.reachable", "library_folder.last_scan_at"},
 	"identify":  {"match", "work_folder", "media_file.identified"},
@@ -601,4 +601,46 @@ func firstLine(s string) string {
 		return s[:i]
 	}
 	return s
+}
+
+// txControl are the database/sql methods that begin, commit or roll back a
+// transaction.
+var txControl = []string{"Begin", "BeginTx", "Commit", "Rollback"}
+
+// checkTransactions reports each use of a method named in txControl in a
+// non-test file outside store.
+func checkTransactions(internalDir string) ([]violation, error) {
+	var out []violation
+	err := eachFile(internalDir, func(rel string, fset *token.FileSet, f *ast.File) {
+		if component(rel) == store {
+			return
+		}
+		ast.Inspect(f, func(n ast.Node) bool {
+			sel, ok := n.(*ast.SelectorExpr)
+			if ok && slices.Contains(txControl, sel.Sel.Name) {
+				at := fmt.Sprintf("%s:%d", rel, fset.Position(sel.Pos()).Line)
+				out = append(out, violation{at, fmt.Sprintf("%s controls a transaction: write through store.Write and read through store.Read", sel.Sel.Name)})
+			}
+			return true
+		})
+	})
+	return out, err
+}
+
+// checkNoTesting reports non-test files outside test-helper packages (whose
+// base package directory ends in "test", such as storetest or catalogtest)
+// that import "testing" or any subpackage of it.
+func checkNoTesting(files []goFile) []violation {
+	var out []violation
+	for _, f := range files {
+		if strings.HasSuffix(path.Base(f.Pkg), "test") {
+			continue
+		}
+		for _, imp := range f.Imports {
+			if imp == "testing" || strings.HasPrefix(imp, "testing/") {
+				out = append(out, violation{f.Path, fmt.Sprintf("production file may not import %s", imp)})
+			}
+		}
+	}
+	return out
 }

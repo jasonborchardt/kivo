@@ -18,8 +18,6 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/mmcdole/kivo/internal/store"
-
 	"github.com/mmcdole/kivo/internal/activity"
 	"github.com/mmcdole/kivo/internal/catalog"
 	"github.com/mmcdole/kivo/internal/catalog/catalogtest"
@@ -29,6 +27,7 @@ import (
 	"github.com/mmcdole/kivo/internal/id"
 	"github.com/mmcdole/kivo/internal/media"
 	"github.com/mmcdole/kivo/internal/media/ffmpeg"
+	"github.com/mmcdole/kivo/internal/store"
 	"github.com/mmcdole/kivo/internal/users"
 )
 
@@ -242,6 +241,7 @@ func newEnvWith(t *testing.T, img Imager) *env {
 		Audible: true, TMDbKey: "tmdb-key",
 	})
 	e.s.fetcher.get = fixtureGetter{e.fx}
+	e.s.room.Free = func(string) (uint64, error) { return 100 << 30, nil }
 	return e
 }
 
@@ -272,7 +272,7 @@ func (f *fakeTasks) take(task string) []id.ID {
 // viewer returns the Viewer of a new user who can see every library.
 func (e *env) viewer() users.Viewer {
 	e.t.Helper()
-	svc := users.New(e.b.DB, events.NewBus())
+	svc := users.New(e.b.DB)
 	var user users.User
 	e.b.Write(func(ctx context.Context, tx *store.Tx) error {
 		var err error

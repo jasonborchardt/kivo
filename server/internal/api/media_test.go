@@ -11,8 +11,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/mmcdole/kivo/internal/store"
-
 	"github.com/mmcdole/kivo/internal/api/internal/gen"
 	"github.com/mmcdole/kivo/internal/auth"
 	"github.com/mmcdole/kivo/internal/catalog"
@@ -20,6 +18,7 @@ import (
 	"github.com/mmcdole/kivo/internal/media"
 	"github.com/mmcdole/kivo/internal/playback"
 	"github.com/mmcdole/kivo/internal/query"
+	"github.com/mmcdole/kivo/internal/store"
 	"github.com/mmcdole/kivo/internal/users"
 )
 
@@ -295,6 +294,11 @@ func TestAdminStopAndWatchHistory(t *testing.T) {
 	}
 	if w := e.do("GET", "/api/v1/users/me/play-events?after=bogus", token, nil); w.Code != http.StatusBadRequest {
 		t.Fatalf("a bad cursor: %d", w.Code)
+	}
+	for _, path := range []string{"/api/v1/users/me/play-events?limit=0", "/api/v1/play-events?limit=0"} {
+		if w := e.do("GET", path, e.adminToken, nil); w.Code != http.StatusBadRequest {
+			t.Fatalf("%s: got %d, want 400", path, w.Code)
+		}
 	}
 }
 

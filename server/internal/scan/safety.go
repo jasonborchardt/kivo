@@ -8,12 +8,11 @@ import (
 	"log/slog"
 	"time"
 
-	"github.com/mmcdole/kivo/internal/store"
-
 	"github.com/mmcdole/kivo/internal/activity"
 	"github.com/mmcdole/kivo/internal/catalog"
 	"github.com/mmcdole/kivo/internal/id"
 	"github.com/mmcdole/kivo/internal/scan/dbq"
+	"github.com/mmcdole/kivo/internal/store"
 )
 
 // reachable is the safety check. A folder that can't be read or is empty is
@@ -46,7 +45,7 @@ func (s *Scanner) unreachable(ctx context.Context, folder catalog.Folder, cause 
 	err := s.db.Write(ctx, func(ctx context.Context, tx *store.Tx) error {
 		return s.setFolderReachable(ctx, tx, folder.ID, false)
 	})
-	activity.Record(s.deps.Problems, ctx, activity.Problem{
+	s.deps.Problems.Record(ctx, activity.Problem{
 		Component: "scan", Code: "folderUnreachable", Severity: activity.Warning, RaisedAt: time.Now(),
 		Message: fmt.Sprintf("Can't reach %s (%v). No items were removed.", folder.Path, cause),
 	})

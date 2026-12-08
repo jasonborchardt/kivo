@@ -218,8 +218,8 @@ func track(trackID id.ID, m media.Track, source string) gen.Track {
 		out.Video = videoInfo(m)
 	case media.Audio:
 		out.Audio = &gen.AudioTrackInfo{
-			Channels: m.Channels, Layout: opt(media.Layout(m.ChannelLayout)),
-			Profile: opt(gen.AudioProfile(media.AudioProfile(m.Profile))),
+			Channels: m.Channels, Layout: opt(m.Layout()),
+			Profile: optAs[gen.AudioProfile](m.AudioProfile()),
 		}
 	case media.Subtitle:
 		out.Subtitle = &gen.SubtitleTrackInfo{Source: gen.SubtitleSource(source)}
@@ -279,6 +279,30 @@ func imageRef(i *query.Image) *gen.ImageRef {
 
 func bookSeries(s query.BookSeries) gen.BookSeries {
 	return gen.BookSeries{ID: s.ID, Name: s.Name, Items: summaries(s.Books)}
+}
+
+// collectionSummary is a collection's card on the wire, with its poster.
+func collectionSummary(c query.Collection) gen.CollectionSummary {
+	return gen.CollectionSummary{
+		ID: c.ID, Name: c.Name, WorkCount: c.Items, Source: collectionSource(c.Source),
+		Images: gen.WorkImages{Poster: imageRef(c.Images.Poster)},
+	}
+}
+
+func collectionSource(s query.CollectionSource) *gen.CollectionSource {
+	return opt(gen.CollectionSource(s))
+}
+
+// clientDevice is an app and its device on the wire. It's nil when the
+// app identified nothing.
+func clientDevice(d auth.Device) *gen.ClientDevice {
+	if d.App == "" && d.AppVersion == "" && d.Platform == "" && d.OSVersion == "" && d.Model == "" {
+		return nil
+	}
+	return &gen.ClientDevice{
+		App: opt(d.App), AppVersion: opt(d.AppVersion), Platform: optAs[gen.ClientPlatform](d.Platform),
+		OsVersion: opt(d.OSVersion), DeviceModel: opt(d.Model),
+	}
 }
 
 // parseSubtitleChoice reads a subtitle track choice. A track's ID picks
