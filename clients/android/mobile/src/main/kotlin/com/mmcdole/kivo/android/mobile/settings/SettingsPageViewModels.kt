@@ -9,6 +9,7 @@ import com.mmcdole.kivo.android.settings.SubtitleBackground
 import com.mmcdole.kivo.android.settings.SubtitleSize
 import watch.kivo.player.api.models.CurrentUser
 import com.mmcdole.kivo.android.mobile.home.shownKinds
+import com.mmcdole.kivo.android.settings.moved
 import com.mmcdole.kivo.android.settings.movedRow
 import watch.kivo.player.api.models.HomeRowChange
 import watch.kivo.player.api.models.HomeRowInfo
@@ -17,7 +18,6 @@ import watch.kivo.player.api.models.LibraryChoice
 import watch.kivo.player.api.models.SubtitleMode
 import watch.kivo.player.core.Done
 import watch.kivo.player.core.Load
-import watch.kivo.player.core.answer
 import watch.kivo.player.core.ProblemCode
 import watch.kivo.player.core.RequestProblem
 import watch.kivo.player.core.display.Display
@@ -72,10 +72,16 @@ class PreferencesViewModel(
     private val session: KivoSession,
     private val core: KivoClient,
     private val screen: ScreenSettingsStore,
+    private val loadAccount: Boolean = true,
+    private val loadQualities: Boolean = true,
+    private val loadStorage: Boolean = true,
 ) : ViewModel() {
     private val user = MutableStateFlow<Load<CurrentUser>>(Load.Loading)
     private val extras = MutableStateFlow(PreferencesUiState(downloads = session.downloads != null))
     private var retry: (() -> Unit)? = null
+    private var userJob: Job? = null
+    private var qualitiesJob: Job? = null
+    private var storageJob: Job? = null
 
     val state: StateFlow<PreferencesUiState> = combine(user, core.settings, screen.values, extras) { user, device, screen, extras ->
         extras.copy(user = user, device = device, screen = screen)
@@ -85,34 +91,42 @@ class PreferencesViewModel(
         load()
     }
 
-    /** Reads the account's settings, the server's quality ladder and the space downloads take. */
+    /** Reads whichever server and storage details this page displays. */
     fun load() {
-        viewModelScope.launch {
-            user.value = Load.Loading
-            user.value = try {
-                Load.Loaded(session.account.currentUser())
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                Load.Failed(RequestProblem.of(e))
+        if (loadAccount) {
+            userJob?.cancel()
+            userJob = viewModelScope.launch {
+                user.value = Load.Loading
+                user.value = try {
+                    Load.Loaded(session.account.currentUser())
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    Load.Failed(RequestProblem.of(e))
+                }
             }
         }
-        viewModelScope.launch {
-            try {
-                val qualities = session.playback.qualityMenu()
-                extras.update { it.copy(qualities = qualities, qualitiesFailed = null) }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                extras.update { it.copy(qualitiesFailed = sentence(RequestProblem.of(e))) }
+        if (loadQualities) {
+            qualitiesJob?.cancel()
+            qualitiesJob = viewModelScope.launch {
+                extras.update { it.copy(qualitiesFailed = null) }
+                try {
+                    val qualities = session.playback.qualityMenu()
+                    extras.update { it.copy(qualities = qualities, qualitiesFailed = null) }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    extras.update { it.copy(qualitiesFailed = sentence(RequestProblem.of(e))) }
+                }
             }
         }
-        readStorage()
+        if (loadStorage) readStorage()
     }
 
     private fun readStorage() {
         val downloads = session.downloads ?: return
-        viewModelScope.launch {
+        storageJob?.cancel()
+        storageJob = viewModelScope.launch {
             val storage = try {
                 downloads.storage()
             } catch (e: CancellationException) {
@@ -182,6 +196,7 @@ class PreferencesViewModel(
     /** Makes [change], keeping it for Retry, and says why when it fails. */
     private fun report(change: suspend () -> RequestProblem?) {
         retry = { report(change) }
+        extras.update { it.copy(failure = null) }
         viewModelScope.launch {
             val problem = change()
             extras.update { it.copy(failure = problem?.let(::sentence)) }
@@ -203,13 +218,18 @@ data class SessionsUiState(
 class SessionsViewModel(private val session: KivoSession, private val signOutHere: () -> Unit) : ViewModel() {
     private val mutableState = MutableStateFlow(SessionsUiState())
     val state: StateFlow<SessionsUiState> = mutableState.asStateFlow()
+    private var reading: Job? = null
 
     init {
         load()
     }
 
     fun load() {
-        viewModelScope.launch {
+        reading?.cancel()
+        if (mutableState.value.sessions is Load.Failed) {
+            mutableState.update { it.copy(sessions = Load.Loading) }
+        }
+        reading = viewModelScope.launch {
             mutableState.update {
                 it.copy(
                     sessions = try {
@@ -349,6 +369,7 @@ class HomeSettingsViewModel(private val session: KivoSession) : ViewModel() {
 
     private fun send(call: suspend () -> RequestProblem?) {
         retrying = call
+        mutableState.update { it.copy(failure = null) }
         viewModelScope.launch {
             val problem = call()
             mutableState.update { it.copy(failure = problem?.let(::sentence)) }
@@ -359,6 +380,8 @@ class HomeSettingsViewModel(private val session: KivoSession) : ViewModel() {
 data class LibrariesUiState(
     /** Every library the user sees, in their order. */
     val libraries: List<Library> = emptyList(),
+    /** Why the libraries couldn't be read, if they couldn't. */
+    val librariesFailure: String? = null,
     val failure: String? = null,
 )
 
@@ -375,17 +398,31 @@ class LibrariesSettingsViewModel(private val session: KivoSession) : ViewModel()
     /** Sends the last change again, for Retry. */
     private var retrying: (suspend () -> RequestProblem?)? = null
 
+    private var reading: Job? = null
+
     init {
-        viewModelScope.launch {
-            val libraries = session.library.libraries().answer().orEmpty()
-            mutableState.update { it.copy(libraries = libraries) }
+        load()
+    }
+
+    /** Reads the libraries, and again as they change. */
+    fun load() {
+        reading?.cancel()
+        mutableState.update { it.copy(librariesFailure = null) }
+        reading = viewModelScope.launch {
+            session.library.libraries().collect { load ->
+                when (load) {
+                    Load.Loading -> Unit
+                    is Load.Failed -> mutableState.update { it.copy(librariesFailure = sentence(load.problem)) }
+                    is Load.Loaded -> mutableState.update { it.copy(libraries = load.value, librariesFailure = null) }
+                }
+            }
         }
     }
 
     fun pin(id: String, pinned: Boolean) = change { all -> all.map { if (it.id == id) it.copy(pinned = pinned) else it } }
 
     /** Moves the library [id] up ([by] -1) or down (1). */
-    fun move(id: String, by: Int) = change { all -> moved(all, all.indexOfFirst { it.id == id }, by) }
+    fun move(id: String, by: Int) = change { all -> all.moved(by = by) { it.id == id } }
 
     fun retry() {
         val again = retrying ?: return
@@ -400,17 +437,12 @@ class LibrariesSettingsViewModel(private val session: KivoSession) : ViewModel()
 
     private fun send(call: suspend () -> RequestProblem?) {
         retrying = call
+        mutableState.update { it.copy(failure = null) }
         viewModelScope.launch {
             val problem = call()
             mutableState.update { it.copy(failure = problem?.let(::sentence)) }
         }
     }
-}
-
-/** [all] with the item at [from] swapped with its neighbour up ([by] -1) or down (1); [all] itself past either end. */
-private fun <T> moved(all: List<T>, from: Int, by: Int): List<T> {
-    val to = from + by
-    return if (from < 0 || to !in all.indices) all else all.toMutableList().apply { add(to, removeAt(from)) }
 }
 
 /** A quality as Quality's menu names it, by the core's words. */

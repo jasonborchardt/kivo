@@ -58,9 +58,7 @@ import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.media3.common.util.UnstableApi
-import androidx.media3.ui.CaptionStyleCompat
 import androidx.media3.ui.PlayerView
-import androidx.media3.ui.SubtitleView
 import androidx.tv.material3.Text
 import com.mmcdole.kivo.android.tv.R
 import com.mmcdole.kivo.android.ServerSession
@@ -323,7 +321,7 @@ fun PlayerScreen(session: ServerSession, args: Screen.Player, navigator: Navigat
                 scrubBar = scrubBar,
                 playButton = playButton,
                 tracksButton = tracksButton,
-                hasTracks = current?.let { tracksPanelShows(model, it) } == true,
+                hasTracks = current?.let { tracksPanelShows(model, it, state) } == true,
                 preview = { at -> model.screen.previews?.let { SpriteFrame.atOrNull(it.manifest, it.url, at) } },
                 onToggle = ::togglePlay,
                 onBack = { skipBy(-SKIP_BACK_MS) },
@@ -363,7 +361,7 @@ fun PlayerScreen(session: ServerSession, args: Screen.Player, navigator: Navigat
     if (current != null && !failed) {
         // The menus' windows hand their keys to the player's dispatcher, and stand opaque over the video.
         CompositionLocalProvider(LocalKeyDispatcher provides keys, LocalPanelSurface provides Kivo.colors.playerPanel.copy(alpha = 1f)) {
-            Menus(model, current, menus, anchors, onOpen = ::openMenu, onBack = { menus = menus.dropLast(1) }, onClose = { menus = emptyList() })
+            Menus(model, current, state, menus, anchors, onOpen = ::openMenu, onBack = { menus = menus.dropLast(1) }, onClose = { menus = emptyList() })
         }
     }
 }
@@ -384,36 +382,13 @@ private fun Video(player: LoadedPlayer?, size: SubtitleSize?, background: Subtit
             }
         },
         update = { view ->
-            if (view.player !== player?.player) {
-                view.player = player?.player
-                val subtitles = view.subtitleView ?: return@AndroidView
-                for (i in subtitles.childCount - 1 downTo 0) {
-                    val child = subtitles.getChildAt(i)
-                    if (child is io.github.peerless2012.ass.media.widget.AssSubtitleView) subtitles.removeViewAt(i)
-                }
-                player?.let { subtitles.addView(io.github.peerless2012.ass.media.widget.AssSubtitleView(view.context, it.ass)) }
-            }
-            view.subtitleView?.apply {
-                // Clear of a TV's overscan at the bottom.
-                setBottomPaddingFraction(0.1f)
-                setFractionalTextSize(
-                    when (size) {
-                        SubtitleSize.Small -> 0.045f
-                        SubtitleSize.Large -> 0.07f
-                        else -> SubtitleView.DEFAULT_TEXT_SIZE_FRACTION
-                    },
-                )
-                setStyle(
-                    CaptionStyleCompat(
-                        AndroidColor.WHITE,
-                        if (background == SubtitleBackground.Box) box else AndroidColor.TRANSPARENT,
-                        AndroidColor.TRANSPARENT,
-                        if (background == SubtitleBackground.None || background == SubtitleBackground.Box) CaptionStyleCompat.EDGE_TYPE_NONE else CaptionStyleCompat.EDGE_TYPE_DROP_SHADOW,
-                        AndroidColor.BLACK,
-                        null,
-                    ),
-                )
-            }
+            view.bindKivoPlayer(player)
+            view.subtitleView?.applyKivoSubtitleStyle(
+                size = size ?: SubtitleSize.Medium,
+                background = background ?: SubtitleBackground.Shadow,
+                boxColor = box,
+                bottomPaddingFraction = 0.1f,
+            )
         },
     )
 }

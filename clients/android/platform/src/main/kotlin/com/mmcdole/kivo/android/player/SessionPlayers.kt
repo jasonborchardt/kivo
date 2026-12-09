@@ -24,21 +24,57 @@ class SessionPlayers(private val scope: CoroutineScope) {
     val current: StateFlow<Player?> = mutableCurrent.asStateFlow()
 
     private var leaving: Job? = null
+    private var pendingRelease: (() -> Unit)? = null
+    private var listener: ((Player?) -> Unit)? = null
 
-    /** Makes [player] the session's; returns what withdraws it, which does nothing once another has taken its place. */
-    fun offer(player: Player): () -> Unit {
-        leaving?.cancel()
-        leaving = null
-        mutableCurrent.value = player
-        return { withdraw(player) }
+    /** Follows [current] synchronously on the main thread so MediaSession detaches before a player is released. */
+    fun attach(onCurrent: (Player?) -> Unit): () -> Unit {
+        listener = onCurrent
+        onCurrent(mutableCurrent.value)
+        return { if (listener === onCurrent) listener = null }
     }
 
-    private fun withdraw(player: Player) {
-        if (mutableCurrent.value !== player) return
+    private fun setCurrent(player: Player?) {
+        mutableCurrent.value = player
+        listener?.invoke(player)
+    }
+
+    /**
+     * Makes [player] the session's; returns what withdraws it, which runs [onRelease]
+     * once another player takes its place or [GRACE_MS] elapses so the MediaSession
+     * never holds a released player.
+     */
+    fun offer(player: Player, onRelease: () -> Unit = {}): () -> Unit {
         leaving?.cancel()
+        leaving = null
+        val previousRelease = pendingRelease
+        pendingRelease = null
+        setCurrent(player)
+        previousRelease?.invoke()
+        var released = false
+        val releaseOnce = {
+            if (!released) {
+                released = true
+                onRelease()
+            }
+        }
+        return { withdraw(player, releaseOnce) }
+    }
+
+    private fun withdraw(player: Player, releaseOnce: () -> Unit) {
+        if (mutableCurrent.value !== player) {
+            releaseOnce()
+            return
+        }
+        leaving?.cancel()
+        pendingRelease = releaseOnce
         leaving = scope.launch {
             delay(GRACE_MS)
-            if (mutableCurrent.value === player) mutableCurrent.value = null
+            if (mutableCurrent.value === player) {
+                pendingRelease = null
+                setCurrent(null)
+                releaseOnce()
+            }
             leaving = null
         }
     }

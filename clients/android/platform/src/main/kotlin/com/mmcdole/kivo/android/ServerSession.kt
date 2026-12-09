@@ -8,7 +8,6 @@ import watch.kivo.player.api.models.Library
 import watch.kivo.player.core.downloads.DownloadItem
 import watch.kivo.player.core.downloads.DownloadStatus
 import watch.kivo.player.core.session.KivoSession
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
@@ -64,15 +63,7 @@ class ServerSession(val graph: AppGraph, val session: KivoSession) {
 
     /** Asks the server what it is again, as Try again does on a server the app doesn't work with. */
     fun checkCompatibility() {
-        scope.launch {
-            try {
-                session.serverInfo()
-            } catch (e: CancellationException) {
-                throw e
-            } catch (_: Exception) {
-                // It stays as it last said it is.
-            }
-        }
+        scope.launch { quietly { session.serverInfo() } }
     }
 
     private val bookPlayback = lazy { BookPlayback(this) }
@@ -87,8 +78,13 @@ class ServerSession(val graph: AppGraph, val session: KivoSession) {
 
     /** Signs out as [signOut] does, leaving for the sign-in screens to choose a server rather than for this one's sign-in code. */
     fun signOutAndChangeServer() {
-        graph.changeServer()
-        signOut()
+        graph.scope.launch {
+            try {
+                session.signOut()
+            } finally {
+                graph.changeServer()
+            }
+        }
     }
 
     fun close() {

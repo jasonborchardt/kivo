@@ -45,6 +45,7 @@ import com.mmcdole.kivo.android.mobile.theme.space
 import com.mmcdole.kivo.android.mobile.ui.wideWidth
 import com.mmcdole.kivo.android.mobile.ui.PageTopBar
 import com.mmcdole.kivo.android.mobile.ui.sentence
+import watch.kivo.player.api.models.ClientPlatform
 import watch.kivo.player.api.models.SessionKind
 import watch.kivo.player.core.Load
 import watch.kivo.player.core.session.SessionAccount
@@ -56,17 +57,16 @@ import watch.kivo.player.core.session.SignedInDevice
  */
 @Composable
 fun AccountScreen(session: ServerSession, nav: MobileNav) {
-    val model = settingsModel(session)
     var confirmSignOut by rememberSaveable { mutableStateOf(false) }
     SettingsList(stringResource(R.string.mobile_account), nav, "accountPage") {
         item { SettingRow(stringResource(R.string.mobile_change_password), "changePassword") { nav.open(SettingsPageRoute(SettingsPage.ChangePassword)) } }
         item { SettingRow(stringResource(R.string.mobile_signed_in_devices), "devices") { nav.open(SettingsPageRoute(SettingsPage.Devices)) } }
         item { SettingRow(stringResource(R.string.mobile_link_device), "linkDevice") { nav.open(LinkDeviceRoute()) } }
         item { HorizontalDivider(Modifier.padding(vertical = space(2))) }
-        item { SettingRow(stringResource(R.string.mobile_change_server), "changeServer") { model.changeServer() } }
+        item { SettingRow(stringResource(R.string.mobile_change_server), "changeServer") { session.graph.changeServer() } }
         item { SettingRow(stringResource(R.string.mobile_sign_out), "signOut", danger = true) { confirmSignOut = true } }
     }
-    if (confirmSignOut) SignOutDialog(onDismiss = { confirmSignOut = false }, onSignOut = model::signOut)
+    if (confirmSignOut) SignOutDialog(onDismiss = { confirmSignOut = false }, onSignOut = session::signOut)
 }
 
 @Composable
@@ -164,7 +164,7 @@ private fun deviceName(device: SignedInDevice): String = device.name.ifEmpty {
 /** "Android TV · Last used 3 hours ago", or "Android phone · This device". */
 @Composable
 private fun deviceLine(device: SignedInDevice): String {
-    val kind = platformName(device.platform) ?: stringResource(if (device.kind == SessionKind.Browser) R.string.mobile_platform_browser else R.string.mobile_app)
+    val kind = platformName(device.platform) ?: if (device.kind == SessionKind.Browser) platformName(ClientPlatform.Browser)!! else stringResource(R.string.mobile_app)
     if (device.current) return "$kind · ${stringResource(R.string.mobile_this_device)}"
     val used = DateUtils.getRelativeTimeSpanString(device.lastUsedEpochMs, System.currentTimeMillis(), DateUtils.MINUTE_IN_MILLIS).toString()
     return "$kind · ${stringResource(R.string.mobile_last_used, used)}"

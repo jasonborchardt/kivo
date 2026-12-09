@@ -7,27 +7,23 @@ import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
 import androidx.media3.common.MimeTypes
-import androidx.media3.common.PlaybackException
-import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
+import com.mmcdole.kivo.android.player.ExoPlayerBridge
 import com.mmcdole.kivo.android.player.SessionPlayer
 import com.mmcdole.kivo.android.player.SessionPlayers
-import com.mmcdole.kivo.android.player.failureCode
 import watch.kivo.player.api.models.PlayDelivery
 import watch.kivo.player.api.models.PlayStarted
 import watch.kivo.player.core.session.BookAudio
 import watch.kivo.player.core.player.SKIP_BACK_MS
 import watch.kivo.player.core.player.SKIP_FORWARD_MS
 import watch.kivo.player.core.player.PartTimeline
-import watch.kivo.player.core.player.PlayerError
 import watch.kivo.player.core.player.PlayerEngine
 import watch.kivo.player.core.player.TrackShow
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
 /**
@@ -66,14 +62,9 @@ class Media3BookEngine(
 
     private var player: ExoPlayer? = null
     private var withdraw: (() -> Unit)? = null
-    private var events: PlayerEngine.Events? = null
+    private val bridge = ExoPlayerBridge()
     private var timeline = PartTimeline(emptyList())
-    private var ticker: Job? = null
     private var fade: Job? = null
-    private var ready = false
-    private var seeking = false
-    private var waiting = false
-    private var failed = false
     private var speed = 1f
     private var startMs = 0L
 
@@ -85,41 +76,30 @@ class Media3BookEngine(
     override val bandwidthBps: Long? get() = null
 
     override fun load(play: PlayStarted, events: PlayerEngine.Events) {
-        this.events = events
+        bridge.attach(events)
         timeline = PartTimeline(play.parts.map { it.durationMs.toLong() })
         startMs = play.startMs.toLong()
-        ready = false
-        seeking = false
-        waiting = false
-        failed = false
         val player = player ?: build().also { built ->
             player = built
-            withdraw = sessions.offer(SessionPlayer(built, { previous }, { next }))
+            withdraw = sessions.offer(SessionPlayer(built, { previous }, { next }), onRelease = { built.release() })
         }
         val start = timeline.locate(startMs)
         player.playWhenReady = false
         player.setMediaItems(mediaItems(play), start.part, start.offsetMs)
         player.prepare()
-        ticker?.cancel()
-        ticker = scope.launch {
-            while (isActive) {
-                delay(250)
-                if (player.isPlaying) this@Media3BookEngine.events?.onTime()
-            }
-        }
+        bridge.startTicker(scope, player)
     }
 
     override fun unload() {
-        ticker?.cancel()
-        ticker = null
+        bridge.reset()
         fade?.cancel()
         fade = null
-        player?.release()
+        player?.stop()
+        player?.clearMediaItems()
+        if (withdraw == null) player?.release()
         player = null
         withdraw?.invoke()
         withdraw = null
-        events = null
-        ready = false
     }
 
     override fun play() {
@@ -136,7 +116,7 @@ class Media3BookEngine(
             return
         }
         val to = timeline.locate(positionMs)
-        seeking = true
+        bridge.markSeeking()
         player.seekTo(to.part, to.offsetMs)
     }
 
@@ -183,7 +163,7 @@ class Media3BookEngine(
             .setWakeMode(C.WAKE_MODE_NETWORK)
             .build()
         player.setPlaybackSpeed(speed)
-        player.addListener(listener)
+        player.addListener(bridge.listener)
         return player
     }
 
@@ -195,53 +175,6 @@ class Media3BookEngine(
             )
         }
         return play.parts.map { MediaItem.Builder().setUri(mediaUrl(it.url ?: play.url)).setMediaMetadata(metadata).build() }
-    }
-
-    private val listener = object : Player.Listener {
-        override fun onPlaybackStateChanged(state: Int) {
-            val events = events ?: return
-            when (state) {
-                Player.STATE_READY -> {
-                    if (!ready) {
-                        ready = true
-                        events.onReady()
-                    } else if (seeking) {
-                        seeking = false
-                        events.onSeeked()
-                    }
-                    if (waiting) {
-                        waiting = false
-                        events.onPlaying()
-                    }
-                }
-                Player.STATE_BUFFERING -> if (ready && !seeking) {
-                    waiting = true
-                    events.onWaiting()
-                }
-                Player.STATE_ENDED -> events.onEnded()
-                else -> Unit
-            }
-        }
-
-        override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
-            val events = events ?: return
-            if (!ready) return
-            if (playWhenReady) {
-                events.onPlay()
-            } else if (reason != Player.PLAY_WHEN_READY_CHANGE_REASON_END_OF_MEDIA_ITEM) {
-                events.onPause()
-            }
-        }
-
-        override fun onIsPlayingChanged(isPlaying: Boolean) {
-            if (isPlaying) events?.onPlaying()
-        }
-
-        override fun onPlayerError(error: PlaybackException) {
-            if (failed) return
-            failed = true
-            events?.onFailure(PlayerError(failureCode(error.errorCode, error.cause), "${error.errorCodeName}: ${error.message}"))
-        }
     }
 }
 
