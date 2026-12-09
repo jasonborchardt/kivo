@@ -22,8 +22,7 @@ final class AVPlayerEngine: NSObject, PlayerEngine {
 
     /// Media URLs are relative to the API root and carry the play, so they need no token; a download's are absolute `file:` URLs.
     /// The root is at the server's address in use as each item loads.
-    private var mediaBase: URL { URL(string: baseUrl() + "/api/v1/") ?? URL(fileURLWithPath: "/") }
-    private let baseUrl: () -> String
+    private let mediaUrl: (String) -> String
     private var events: (any PlayerEngineEvents)?
     private var hls = false
     private var parts: [URL] = []
@@ -31,7 +30,9 @@ final class AVPlayerEngine: NSObject, PlayerEngine {
     private var part = 0
     /// Where the part loading now starts, until it's ready.
     private var pendingOffsetMs: Int64 = 0
+    private var playWhenReady = false
     private var loadingPart = false
+    private var itemReady = false
     private var ready = false
     private var failed = false
     /// How the play's subtitle shows, as the controller last said; nil for none.
@@ -43,8 +44,8 @@ final class AVPlayerEngine: NSObject, PlayerEngine {
     private var notifications: [NSObjectProtocol] = []
     private var timeObserver: Any?
 
-    init(baseUrl: @escaping () -> String, subtitleStyle: SubtitleStyle) {
-        self.baseUrl = baseUrl
+    init(mediaUrl: @escaping (String) -> String, subtitleStyle: SubtitleStyle) {
+        self.mediaUrl = mediaUrl
         self.subtitleStyle = subtitleStyle
         super.init()
         // Kivo picks the subtitle: the system's caption preferences don't add one.
@@ -116,6 +117,7 @@ final class AVPlayerEngine: NSObject, PlayerEngine {
         audioIndex = nil
         ready = false
         failed = false
+        playWhenReady = false
         loadingPart = false
     }
 
@@ -133,8 +135,20 @@ final class AVPlayerEngine: NSObject, PlayerEngine {
             return
         }
         let at = timeline.locate(positionMs: positionMs)
-        if Int(at.part) == part, !loadingPart {
-            seekInPart(to: at.offsetMs)
+        if Int(at.part) == part {
+            if !loadingPart {
+                seekInPart(to: at.offsetMs)
+            } else {
+                pendingOffsetMs = at.offsetMs
+                if let item = player.currentItem, item.status == .readyToPlay {
+                    if !itemReady {
+                        itemReady = true
+                        selectSubtitle(in: item)
+                        selectAudio(in: item)
+                    }
+                    finishLoading(item, seeking: true)
+                }
+            }
         } else {
             open(part: Int(at.part), offsetMs: at.offsetMs, play: player.rate > 0)
         }
@@ -164,6 +178,7 @@ final class AVPlayerEngine: NSObject, PlayerEngine {
         clearItem()
         part = index
         pendingOffsetMs = offsetMs
+        playWhenReady = play
         loadingPart = true
         let item = AVPlayerItem(url: parts[index])
         item.preferredForwardBufferDuration = Self.forwardBufferSeconds
@@ -171,7 +186,7 @@ final class AVPlayerEngine: NSObject, PlayerEngine {
         item.externalMetadata = metadata
         item.audioTimePitchAlgorithm = pitchAlgorithm
         itemObservation = item.observe(\.status, options: [.new]) { [weak self] item, _ in
-            DispatchQueue.main.async { self?.statusChanged(item, play: play) }
+            DispatchQueue.main.async { self?.statusChanged(item) }
         }
         let center = NotificationCenter.default
         notifications = [
@@ -187,38 +202,45 @@ final class AVPlayerEngine: NSObject, PlayerEngine {
 
     private func clearItem() {
         itemObservation = nil
+        itemReady = false
         notifications.forEach(NotificationCenter.default.removeObserver)
         notifications = []
     }
 
-    private func statusChanged(_ item: AVPlayerItem, play: Bool) {
-        guard item === player.currentItem, loadingPart else { return }
+    private func statusChanged(_ item: AVPlayerItem) {
+        guard item === player.currentItem, loadingPart, !itemReady else { return }
         switch item.status {
         case .readyToPlay:
+            itemReady = true
             selectSubtitle(in: item)
             selectAudio(in: item)
-            let begin = { [weak self] in
-                guard let self, item === self.player.currentItem else { return }
-                self.loadingPart = false
-                if !self.ready {
-                    self.ready = true
-                    self.events?.onReady()
-                } else {
-                    if play { self.player.play() }
-                    self.events?.onSeeked()
-                }
-            }
-            if pendingOffsetMs > 0 {
-                player.seek(to: time(pendingOffsetMs), toleranceBefore: .zero, toleranceAfter: .zero) { _ in
-                    DispatchQueue.main.async(execute: begin)
-                }
-            } else {
-                begin()
-            }
+            finishLoading(item, seeking: false)
         case .failed:
             fail(item.error, in: item)
         default:
             break
+        }
+    }
+
+    private func finishLoading(_ item: AVPlayerItem, seeking: Bool) {
+        let begin = { [weak self] in
+            guard let self, item === self.player.currentItem, self.loadingPart else { return }
+            self.loadingPart = false
+            if !self.ready {
+                self.ready = true
+                self.events?.onReady()
+            } else {
+                if self.playWhenReady { self.player.play() }
+                self.events?.onSeeked()
+            }
+        }
+        if pendingOffsetMs > 0 || seeking {
+            player.seek(to: time(pendingOffsetMs), toleranceBefore: .zero, toleranceAfter: .zero) { finished in
+                guard finished else { return }
+                DispatchQueue.main.async(execute: begin)
+            }
+        } else {
+            begin()
         }
     }
 
@@ -385,9 +407,10 @@ final class AVPlayerEngine: NSObject, PlayerEngine {
         return AVTextStyleRule(textMarkupAttributes: attributes).map { [$0] } ?? []
     }
 
-    /// A media URL the play names, relative to the API root, or a download's file.
+    /// A media URL the play names, resolved by the core against the server's API root, or a download's file.
     func mediaURL(_ relative: String) -> URL {
-        URL(string: relative, relativeTo: mediaBase)?.absoluteURL ?? mediaBase
+        if relative.hasPrefix("file://"), let file = URL(string: relative) { return file }
+        return URL(string: mediaUrl(relative)) ?? URL(fileURLWithPath: "/")
     }
 
     private func time(_ ms: Int64) -> CMTime {
