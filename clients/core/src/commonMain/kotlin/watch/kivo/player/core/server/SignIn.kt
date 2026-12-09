@@ -9,10 +9,13 @@ import watch.kivo.player.api.models.Session
 import watch.kivo.player.api.models.SessionCreate
 import watch.kivo.player.api.models.SessionKind
 import watch.kivo.player.api.result
+import watch.kivo.player.core.quietly
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.withContext
 import kotlin.time.Duration.Companion.seconds
 
 /**
@@ -81,7 +84,12 @@ internal class SignIn(
     private suspend fun signedIn(session: Session): CurrentUser {
         val token = session.token ?: throw IllegalStateException("an app session came without its token")
         connection.signIn(token, session.serverKey)
-        return connection.users.getCurrentUser().result().also { connection.keep(it) }
+        return try {
+            connection.users.getCurrentUser().result().also { connection.keep(it) }
+        } catch (t: Throwable) {
+            withContext(NonCancellable) { quietly { connection.signOut() } }
+            throw t
+        }
     }
 }
 

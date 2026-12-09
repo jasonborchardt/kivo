@@ -37,7 +37,9 @@ import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.channels.BufferOverflow
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -221,6 +223,8 @@ class KivoClient internal constructor(
     fun changeServer() {
         opening?.cancel()
         (state.value as? AppState.SignedIn)?.session?.close()
+        autoplay.enabled = true
+        autoplay.reset()
         mutableState.value = AppState.SignedOut(null)
     }
 
@@ -254,17 +258,7 @@ class KivoClient internal constructor(
         var kept = false
         val session = quietly {
             kept = downloads?.has(server.id) == true
-            var session = restore(server)
-            // The network may still be waking as the app starts, so it's only unreachable once it's stayed so,
-            // which is waited for only when that's where it would end.
-            repeat(if (kept) 0 else REACH_RETRIES) {
-                if (session.unreachable.value) {
-                    session.close()
-                    delay(REACH_RETRY)
-                    session = restore(server)
-                }
-            }
-            session
+            restore(server, retries = if (kept) 0 else REACH_RETRIES)
         } ?: run {
             mutableState.value = AppState.SignedOut(server)
             return
@@ -285,11 +279,15 @@ class KivoClient internal constructor(
     /** Signed in: shows [session]'s server until it's signed out, then signs in to it again. */
     private fun show(session: KivoSession) {
         (state.value as? AppState.SignedIn)?.session?.takeIf { it !== session }?.close()
+        autoplay.enabled = true
+        autoplay.reset()
         mutableState.value = AppState.SignedIn(session)
         // Who the app is signed in as, read as the server opens, or once it answers; the stored user shows until then.
         session.scope.launch { quietly { session.awaitReachable() } }
         session.scope.launch {
             session.awaitSignOut()
+            autoplay.enabled = true
+            autoplay.reset()
             mutableState.value = AppState.SignedOut(session.savedServer.value)
             session.close()
         }
@@ -329,12 +327,23 @@ class KivoClient internal constructor(
      * first, as [KivoSession.unreachable].
      */
     @Throws(Exception::class)
-    suspend fun restore(server: SavedServer): KivoSession {
+    suspend fun restore(server: SavedServer): KivoSession = restore(server, retries = 0)
+
+    private suspend fun restore(server: SavedServer, retries: Int): KivoSession {
         val addresses = server.addresses.filterNot(::isLinkLocal).ifEmpty { server.addresses }
         val connection = connection(server.id, addresses.first(), addresses)
         return try {
             connection.restore()
-            val found = connection.reach()?.let { (at, info) -> FoundServer(at, info) }
+            var found = connection.reach()?.let { (at, info) -> FoundServer(at, info) }
+            // The network may still be waking as the app starts, so retry before declaring it unreachable.
+            if (connection.signedIn.value) {
+                repeat(retries) {
+                    if (found == null) {
+                        delay(REACH_RETRY)
+                        found = connection.reach()?.let { (at, info) -> FoundServer(at, info) }
+                    }
+                }
+            }
             val saved = if (found != null && connection.signedIn.value) save(connection, found.info) else server
             savedGrids.load()
             KivoSession(saved, connection, this, found?.info).also {
@@ -415,7 +424,9 @@ class KivoClient internal constructor(
     /** The session [connection] just signed in as, with its server saved ([save]); as [found] said it is when it doesn't answer again. */
     private suspend fun session(found: FoundServer, connection: ServerConnection): KivoSession {
         savedGrids.load()
-        return KivoSession(save(connection, found.info), connection, this, found.info)
+        val saved = save(connection, found.info)
+        currentCoroutineContext().ensureActive()
+        return KivoSession(saved, connection, this, found.info)
     }
 
     /**
