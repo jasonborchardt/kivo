@@ -23,6 +23,8 @@ struct PlayableDetail: View {
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     /// Subtitles downloaded here, by version, shown until the work is read again with them.
     @State private var downloaded: [(versionId: String, track: Track)] = []
+    /// File info, open over the page.
+    @State private var showingFileInfo = false
 
     /// The version chosen; nil selects the work's default one.
     private var versionId: String? { page.choice.versionId }
@@ -91,6 +93,13 @@ struct PlayableDetail: View {
             Color.clear.frame(height: KivoTokens.spacing * 6).detailRow()
         } actions: {
             menu
+        }
+        .sheet(isPresented: $showingFileInfo) {
+            if let version {
+                NavigationStack {
+                    FileInfoView(facts: FileFacts.companion.of(version: version))
+                }
+            }
         }
     }
 
@@ -180,6 +189,16 @@ struct PlayableDetail: View {
                 } label: {
                     Label(String(localized: "Go to series"), systemImage: "tv")
                 }
+            }
+        }
+        if version != nil {
+            Section {
+                Button {
+                    showingFileInfo = true
+                } label: {
+                    Label(String(localized: "File info"), systemImage: "info.circle")
+                }
+                .accessibilityIdentifier("file-info")
             }
         }
         Section {
