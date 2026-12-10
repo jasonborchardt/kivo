@@ -35,7 +35,6 @@ import kotlinx.serialization.encoding.*
  * @param name The file's name.
  * @param durationMs 
  * @param sizeBytes 
- * @param path The file's absolute path, as last seen; only for an admin, as Show files lists it. 
  */
 @Serializable
 
@@ -49,10 +48,7 @@ data class VersionPart (
 
     @SerialName(value = "durationMs") @Required val durationMs: kotlin.Int,
 
-    @SerialName(value = "sizeBytes") @Required val sizeBytes: kotlin.Long,
-
-    /* The file's absolute path, as last seen; only for an admin, as Show files lists it.  */
-    @SerialName(value = "path") val path: kotlin.String? = null
+    @SerialName(value = "sizeBytes") @Required val sizeBytes: kotlin.Long
 
 ) {
 

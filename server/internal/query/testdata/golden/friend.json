@@ -920,7 +920,6 @@
           {
             "File": "file:Bluey 1x01-02",
             "Name": "Bluey S01E01-E02.mkv",
-            "Path": "/media/Shows/Bluey/Season 01/Bluey S01E01-E02.mkv",
             "Size": 1073741824,
             "Duration": 840000000000,
             "Container": "matroska",
@@ -1014,7 +1013,6 @@
           {
             "File": "file:movie:Blade Runner",
             "Name": "Blade Runner (1982) 2.mkv",
-            "Path": "/media/Movies/Blade Runner (1982)/Blade Runner (1982) 2.mkv",
             "Size": 1073741824,
             "Duration": 7200000000000,
             "Container": "matroska",
@@ -1040,7 +1038,6 @@
           {
             "File": "file:Blade Runner Final Cut",
             "Name": "Blade Runner (1982) {edition-Final Cut}.mkv",
-            "Path": "/media/Movies/Blade Runner (1982)/Blade Runner (1982) {edition-Final Cut}.mkv",
             "Size": 1073741824,
             "Duration": 7020000000000,
             "Container": "matroska",
@@ -1173,7 +1170,6 @@
           {
             "File": "file:movie:Dune",
             "Name": "Dune (2021) 1.mkv",
-            "Path": "/media/Movies/Dune (2021)/Dune (2021) 1.mkv",
             "Size": 1073741824,
             "Duration": 9300000000000,
             "Container": "matroska",
@@ -1304,7 +1300,6 @@
           {
             "File": "file:movie:Toy Story",
             "Name": "Toy Story (1995) 3.mkv",
-            "Path": "/media/Movies/Toy Story (1995)/Toy Story (1995) 3.mkv",
             "Size": 1073741824,
             "Duration": 7200000000000,
             "Container": "matroska",

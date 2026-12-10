@@ -7,7 +7,6 @@ import (
 	"database/sql"
 	"encoding/json"
 	"path"
-	"path/filepath"
 	"slices"
 	"strings"
 	"time"
@@ -50,7 +49,6 @@ type Chapter struct {
 type Part struct {
 	File        id.ID
 	Name        string // the file's name
-	Path        string // absolute, as last seen
 	Size        int64
 	Duration    time.Duration
 	Container   string
@@ -73,7 +71,7 @@ const shownVersion = `NOT EXISTS (SELECT 1 FROM media_file g WHERE g.version_id 
 // versionParts is every part of each shown version of the work. An
 // unreachable folder makes its part unavailable.
 var versionParts = stmt("VersionParts", `
-SELECT vw.version_id, coalesce(mv.edition, ''), f.id, r.library_id, r.path, f.rel_path,
+SELECT vw.version_id, coalesce(mv.edition, ''), f.id, r.library_id, f.rel_path,
   f.size, coalesce(f.container, ''), coalesce(f.duration_ms, 0),
   coalesce(f.bitrate, 0), r.reachable AS available,
   (SELECT count(*) FROM media_chapter ch WHERE ch.file_id = f.id) AS chapters
@@ -218,17 +216,16 @@ func versions(ctx context.Context, q querier, args []any) ([]Version, error) {
 	chapters := map[id.ID][]int{}
 	err := each(ctx, q, versionParts, args, func(r scanner) error {
 		var version, lib id.ID
-		var edition, folder, rel string
+		var edition, rel string
 		var durationMs int64
 		var available bool
 		var n int
 		var part Part
-		if err := r.Scan(&version, &edition, &part.File, &lib, &folder, &rel, &part.Size, &part.Container, &durationMs,
+		if err := r.Scan(&version, &edition, &part.File, &lib, &rel, &part.Size, &part.Container, &durationMs,
 			&part.Bitrate, &available, &n); err != nil {
 			return err
 		}
 		part.Name, part.Duration, part.Unavailable = path.Base(rel), time.Duration(durationMs)*time.Millisecond, !available
-		part.Path = filepath.Join(folder, rel)
 		if len(out) == 0 || out[len(out)-1].ID != version {
 			out = append(out, Version{ID: version, Library: lib, Edition: edition})
 		}

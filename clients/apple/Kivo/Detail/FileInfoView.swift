@@ -2,9 +2,9 @@ import KivoCore
 import KivoUI
 import SwiftUI
 
-/// File info: the selected version's file, where it is for an admin, its
-/// container, size, length, bitrate and resolution, and each track in full
-/// (FileInfoRow). It opens from the page's ⋯ menu.
+/// File info: the selected version's file, its container, size, length,
+/// bitrate and resolution, and each track in full (FileInfoRow). It opens
+/// from the page's ⋯ menu.
 struct FileInfoView: View {
     let facts: FileFacts
     @Environment(\.dismiss) private var dismiss

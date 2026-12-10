@@ -39,7 +39,7 @@ data class FileFacts(
             val resolution = version.resolution?.takeIf { it != Resolution.Unknown }
             return FileFacts(
                 files = version.parts.map {
-                    FileFact(it.name, it.path, Display.size(it.sizeBytes), runtime(it.durationMs.toLong()))
+                    FileFact(it.name, Display.size(it.sizeBytes), runtime(it.durationMs.toLong()))
                 },
                 container = version.container?.takeIf { it.isNotEmpty() }?.let(Display::container),
                 size = Display.size(version.sizeBytes),
@@ -59,5 +59,5 @@ data class FileFacts(
     }
 }
 
-/** One file of a version: its name, where it is for an admin, its size and length ("CD1.avi", "700 MB", "52m"). */
-data class FileFact(val name: String, val path: String?, val size: String, val duration: String?)
+/** One file of a version: its name, size and length ("CD1.avi", "700 MB", "52m"). */
+data class FileFact(val name: String, val size: String, val duration: String?)

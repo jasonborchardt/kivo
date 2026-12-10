@@ -1,9 +1,8 @@
 import Foundation
 import KivoCore
 
-/// A line of File info: the file, where it is for an admin, the version's
-/// container, size, length, bitrate and resolution, and each track in full,
-/// from the core's facts.
+/// A line of File info: the file, the version's container, size, length,
+/// bitrate and resolution, and each track in full, from the core's facts.
 struct FileInfoRow: Identifiable {
     let label: String
     let value: String
@@ -15,9 +14,6 @@ struct FileInfoRow: Identifiable {
         let several = facts.files.count > 1
         for (n, file) in facts.files.enumerated() {
             lines.append((several ? String(localized: "File \(n + 1)") : String(localized: "File"), file.name))
-            if let path = file.path {
-                lines.append((String(localized: "Path"), path))
-            }
             // A split version's files each say their own size and length; the version's follow.
             if several {
                 lines.append((String(localized: "Size"), file.size))

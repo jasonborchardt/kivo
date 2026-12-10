@@ -274,7 +274,7 @@ func workDetail(d query.WorkDetail, tracks playback.Preferred, marks map[id.ID][
 		slices.Sort(locked)
 		out.LockedFields = &locked
 	}
-	out.Versions = versions(d, v.Admin(), tracks, marks)
+	out.Versions = versions(d, tracks, marks)
 	if len(out.Versions) > 0 {
 		out.RemembersTracks, out.TracksRemembered = &tracks.Remembers, &tracks.Remembered
 	}
@@ -325,11 +325,11 @@ func setTrailers(out *gen.WorkDetail, trailers []query.Trailer) {
 
 // versions converts a detail page's versions. For an episode or a movie,
 // each version carries the tracks the user's play would start with and the
-// markers a play would have; for an admin, where each file is.
-func versions(d query.WorkDetail, admin bool, tracks playback.Preferred, marks map[id.ID][]markers.Marker) []gen.Version {
+// markers a play would have.
+func versions(d query.WorkDetail, tracks playback.Preferred, marks map[id.ID][]markers.Marker) []gen.Version {
 	out := []gen.Version{}
 	for _, ver := range d.Versions {
-		gv := version(ver, d.OriginalLanguage, admin)
+		gv := version(ver, d.OriginalLanguage)
 		if k := d.Summary.Kind; k == catalog.KindEpisode || k == catalog.KindMovie {
 			gv.Markers = ptr(markerList(marks[ver.ID]))
 		}
@@ -346,9 +346,8 @@ func versions(d query.WorkDetail, admin bool, tracks playback.Preferred, marks m
 
 // version is a technical version on the wire. It lists the works it
 // covers, its name and its video's resolution and HDR format. Audio tracks in the
-// work's original language are marked as original. An admin also gets
-// where each of its files is.
-func version(v query.Version, original string, admin bool) gen.Version {
+// work's original language are marked as original.
+func version(v query.Version, original string) gen.Version {
 	out := gen.Version{
 		ID: v.ID, Edition: opt(v.Edition), Available: !v.Unavailable, LibraryID: opt(v.Library),
 		DurationMs: ms(v.Duration), SizeBytes: v.Size, Parts: []gen.VersionPart{}, Tracks: []gen.Track{},
@@ -359,11 +358,7 @@ func version(v query.Version, original string, admin bool) gen.Version {
 		out.BitrateBps = opt(int64(v.Parts[0].Bitrate))
 	}
 	for _, p := range v.Parts {
-		part := gen.VersionPart{FileID: p.File, Name: p.Name, DurationMs: ms(p.Duration), SizeBytes: p.Size}
-		if admin {
-			part.Path = opt(p.Path)
-		}
-		out.Parts = append(out.Parts, part)
+		out.Parts = append(out.Parts, gen.VersionPart{FileID: p.File, Name: p.Name, DurationMs: ms(p.Duration), SizeBytes: p.Size})
 	}
 	probed := each(v.Tracks, func(t query.Track) media.Track { return t.Media })
 	originals := media.OriginalAudio(probed, original)

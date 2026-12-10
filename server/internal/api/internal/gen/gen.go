@@ -5098,12 +5098,8 @@ type VersionPart struct {
 	FileID ID `json:"fileId"`
 
 	// Name The file's name.
-	Name string `json:"name"`
-
-	// Path The file's absolute path, as last seen; only for an admin, as
-	// Show files lists it.
-	Path      *string `json:"path,omitempty"`
-	SizeBytes int64   `json:"sizeBytes"`
+	Name      string `json:"name"`
+	SizeBytes int64  `json:"sizeBytes"`
 }
 
 // VideoEntry One kind of video the client decodes.

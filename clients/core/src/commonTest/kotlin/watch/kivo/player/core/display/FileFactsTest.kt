@@ -20,11 +20,10 @@ class FileFactsTest {
     )
     private val audio = Track("ta", TrackType.Audio, "truehd", true, "English · 7.1 · TrueHD", "English · TrueHD 7.1 · Default", language = "eng", audio = AudioTrackInfo(8, "7.1"))
     private val subtitle = Track("ts", TrackType.Subtitle, "ass", false, "English", "English · ASS · Embedded", language = "eng", subtitle = SubtitleTrackInfo("embedded"))
-    private val path = "/media/movies/Heat (1995)/Heat (1995).mkv"
 
     private val heat = Version(
         id = "v", available = true, durationMs = 9_960_000, sizeBytes = 5_100_000_000,
-        parts = listOf(VersionPart("f", "Heat (1995).mkv", 9_960_000, 5_100_000_000, path = path)),
+        parts = listOf(VersionPart("f", "Heat (1995).mkv", 9_960_000, 5_100_000_000)),
         tracks = listOf(video, audio, subtitle), workIds = listOf("w"), name = "4K HDR",
         container = "matroska,webm", bitrateBps = 30_000_000, resolution = Resolution.FourK, hdr = "hdr10",
     )
@@ -37,7 +36,7 @@ class FileFactsTest {
         assertEquals("2h 46m", facts.duration)
         assertEquals("30 Mb/s", facts.bitrate)
         assertEquals("4K · 3840×2160", facts.resolution)
-        assertEquals(FileFact("Heat (1995).mkv", path, "5.1 GB", "2h 46m"), facts.files.single())
+        assertEquals(FileFact("Heat (1995).mkv", "5.1 GB", "2h 46m"), facts.files.single())
         assertEquals(listOf(video.fullName), facts.video)
         assertEquals(listOf(audio.fullName), facts.audio)
         assertEquals(listOf(subtitle.fullName), facts.subtitles)
@@ -75,11 +74,5 @@ class FileFactsTest {
         val facts = FileFacts.of(heat.copy(durationMs = 0, parts = listOf(VersionPart("f", "Heat (1995).mkv", 0, 5_100_000_000))))
         assertNull(facts.duration)
         assertNull(facts.files.single().duration)
-    }
-
-    @Test
-    fun aPartWithoutAPathHasNone() {
-        val facts = FileFacts.of(heat.copy(parts = listOf(VersionPart("f", "Heat (1995).mkv", 9_960_000, 5_100_000_000))))
-        assertNull(facts.files.single().path)
     }
 }
