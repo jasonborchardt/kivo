@@ -11,6 +11,18 @@ struct DetailsLine: View {
     var after = 0
     @Environment(\.multilineTextAlignment) private var alignment
 
+    #if os(tvOS)
+    /// A badge's space inside its box, its border and its corners, in
+    /// proportion to the TV's details line, nearly twice the iPhone's size.
+    private static let inset = (horizontal: KivoTokens.spacing * 2, vertical: KivoTokens.spacing)
+    private static let border: CGFloat = 1.5
+    private static let corner = KivoTokens.Radius.md
+    #else
+    private static let inset = (horizontal: KivoTokens.spacing, vertical: KivoTokens.spacing / 2)
+    private static let border: CGFloat = 1
+    private static let corner = KivoTokens.Radius.sm
+    #endif
+
     var body: some View {
         if badges.isEmpty {
             Text(parts.joined(separator: " · "))
@@ -58,10 +70,10 @@ struct DetailsLine: View {
             .textScale(.secondary)
             .fontWeight(.semibold)
             .fixedSize()
-            .padding(.horizontal, KivoTokens.spacing)
-            .padding(.vertical, KivoTokens.spacing / 2)
+            .padding(.horizontal, Self.inset.horizontal)
+            .padding(.vertical, Self.inset.vertical)
             .overlay {
-                RoundedRectangle(cornerRadius: KivoTokens.spacing).strokeBorder(.foreground, lineWidth: 1)
+                RoundedRectangle(cornerRadius: Self.corner).strokeBorder(.foreground, lineWidth: Self.border)
             }
             .accessibilityLabel(Text(badge))
     }
