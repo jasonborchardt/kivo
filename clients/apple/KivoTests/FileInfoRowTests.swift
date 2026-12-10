@@ -42,6 +42,14 @@ final class FileInfoRowTests: XCTestCase {
         ])
     }
 
+    func testNoDurationForAFileNotYetProbed() {
+        let unprobed = FileFacts(
+            files: [FileFact(name: "Heat (1995).mkv", path: nil, size: "5.1 GB", duration: nil)], container: nil, size: "5.1 GB", duration: nil,
+            bitrate: nil, resolution: nil, video: [], audio: [], subtitles: []
+        )
+        XCTAssertEqual(FileInfoRow.rows(unprobed).map(\.label), ["File", "Size"])
+    }
+
     func testLeavesOutWhatTheProbeDidntSay() {
         let rows = FileInfoRow.rows(facts(files: [heat], container: nil, bitrate: nil, resolution: nil))
         XCTAssertTrue(Set(rows.map(\.label)).isDisjoint(with: ["Container", "Bitrate", "Resolution"]))

@@ -21,12 +21,12 @@ struct FileInfoRow: Identifiable {
             // A split version's files each say their own size and length; the version's follow.
             if several {
                 lines.append((String(localized: "Size"), file.size))
-                lines.append((String(localized: "Duration"), file.duration))
+                if let duration = file.duration { lines.append((String(localized: "Duration"), duration)) }
             }
         }
         if let container = facts.container { lines.append((String(localized: "Container"), container)) }
         lines.append((String(localized: "Size"), facts.size))
-        lines.append((String(localized: "Duration"), facts.duration))
+        if let duration = facts.duration { lines.append((String(localized: "Duration"), duration)) }
         if let bitrate = facts.bitrate { lines.append((String(localized: "Bitrate"), bitrate)) }
         if let resolution = facts.resolution { lines.append((String(localized: "Resolution"), resolution)) }
         lines += facts.video.map { (String(localized: "Video"), $0) }

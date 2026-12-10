@@ -71,6 +71,13 @@ class FileFactsTest {
     }
 
     @Test
+    fun anUnprobedFileHasNoDuration() {
+        val facts = FileFacts.of(heat.copy(durationMs = 0, parts = listOf(VersionPart("f", "Heat (1995).mkv", 0, 5_100_000_000))))
+        assertNull(facts.duration)
+        assertNull(facts.files.single().duration)
+    }
+
+    @Test
     fun aPartWithoutAPathHasNone() {
         val facts = FileFacts.of(heat.copy(parts = listOf(VersionPart("f", "Heat (1995).mkv", 9_960_000, 5_100_000_000))))
         assertNull(facts.files.single().path)

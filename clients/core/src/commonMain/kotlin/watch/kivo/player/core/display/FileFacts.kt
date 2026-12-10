@@ -17,8 +17,8 @@ data class FileFacts(
     val container: String?,
     /** The whole version's: "5.1 GB". */
     val size: String,
-    /** The whole version's: "2h 46m". */
-    val duration: String,
+    /** The whole version's: "2h 46m"; null for a file not yet probed. */
+    val duration: String?,
     /** "30 Mb/s". */
     val bitrate: String?,
     /** The resolution class and the video's own size: "4K · 3840×2160"; null without video. */
@@ -39,11 +39,11 @@ data class FileFacts(
             val resolution = version.resolution?.takeIf { it != Resolution.Unknown }
             return FileFacts(
                 files = version.parts.map {
-                    FileFact(it.name, it.path, Display.size(it.sizeBytes), Display.runtime(it.durationMs.toLong()))
+                    FileFact(it.name, it.path, Display.size(it.sizeBytes), runtime(it.durationMs.toLong()))
                 },
                 container = version.container?.takeIf { it.isNotEmpty() }?.let(Display::container),
                 size = Display.size(version.sizeBytes),
-                duration = Display.runtime(version.durationMs.toLong()),
+                duration = runtime(version.durationMs.toLong()),
                 bitrate = version.bitrateBps?.takeIf { it > 0 }?.let(Display::bitrate),
                 resolution = picture?.let { v ->
                     listOfNotNull(resolution?.let(Display::resolution), "${v.width}×${v.height}").joinToString(" · ")
@@ -53,8 +53,11 @@ data class FileFacts(
                 subtitles = tracks[TrackType.Subtitle].orEmpty(),
             )
         }
+
+        /** A length, or null for none: a runtime is at least a minute, which a file not yet probed hasn't. */
+        private fun runtime(ms: Long): String? = ms.takeIf { it > 0 }?.let(Display::runtime)
     }
 }
 
 /** One file of a version: its name, where it is for an admin, its size and length ("CD1.avi", "700 MB", "52m"). */
-data class FileFact(val name: String, val path: String?, val size: String, val duration: String)
+data class FileFact(val name: String, val path: String?, val size: String, val duration: String?)
