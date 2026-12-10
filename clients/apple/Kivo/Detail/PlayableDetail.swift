@@ -54,7 +54,8 @@ struct PlayableDetail: View {
             eyebrow: work.episode.map { episode in
                 (label: episode.seriesTitle, open: { openWork(WorkRoute(seriesOf: episode)) })
             },
-            details: details
+            details: details,
+            badges: Display.app.qualityBadges(version: version)
         ) {
             actions
                 .actionRowInsets()

@@ -921,6 +921,7 @@ public final class watch/kivo/player/core/display/Display {
 	public static final field INSTANCE Lwatch/kivo/player/core/display/Display;
 	public final fun codec (Ljava/lang/String;)Ljava/lang/String;
 	public final fun language (Ljava/lang/String;)Ljava/lang/String;
+	public final fun qualityBadges (Lwatch/kivo/player/api/models/Version;)Ljava/util/List;
 	public final fun reason (Ljava/lang/String;)Ljava/lang/String;
 	public final fun resolution (Lwatch/kivo/player/api/models/Resolution;)Ljava/lang/String;
 }

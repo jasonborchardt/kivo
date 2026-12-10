@@ -19,6 +19,8 @@ struct DetailPage<Rows: View, Actions: View>: View {
     /// A line above the title, such as an episode's series.
     var eyebrow: (label: String, open: () -> Void)?
     let details: [String]
+    /// The selected version's quality, boxed after the year.
+    var badges: [String] = []
     @ViewBuilder let rows: () -> Rows
     /// The ⋯ menu's contents.
     @ViewBuilder let actions: () -> Actions
@@ -165,7 +167,7 @@ struct DetailPage<Rows: View, Actions: View>: View {
             .accessibilityLabel(Text(work.labelledTitle))
             .accessibilityAddTraits(.isHeader)
             if !details.isEmpty {
-                Text(details.joined(separator: " · "))
+                DetailsLine(parts: details, badges: badges, after: DetailWords.badgesFollow(work))
                     .font(wide ? .subheadline : .footnote)
                     .foregroundStyle(palette.textMuted)
                     .multilineTextAlignment(wide ? .leading : .center)

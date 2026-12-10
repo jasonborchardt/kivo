@@ -39,7 +39,7 @@ struct PlayableDetail: View {
                         .buttonStyle(.borderless)
                         .font(.headline)
                 }
-                HeroTitle(work: work, details: DetailWords.details(work, genres: page.work?.genres), overview: page.work.map { $0.overview } ?? " ")
+                HeroTitle(work: work, details: DetailWords.details(work, genres: page.work?.genres), badges: Display.app.qualityBadges(version: version), overview: page.work.map { $0.overview } ?? " ")
                 actions
             }
         } rows: {

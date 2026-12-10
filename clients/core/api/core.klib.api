@@ -3322,6 +3322,7 @@ final object watch.kivo.player.core.catalog/SubtitleSearch { // watch.kivo.playe
 final object watch.kivo.player.core.display/Display { // watch.kivo.player.core.display/Display|null[0]
     final fun codec(kotlin/String): kotlin/String // watch.kivo.player.core.display/Display.codec|codec(kotlin.String){}[0]
     final fun language(kotlin/String?): kotlin/String // watch.kivo.player.core.display/Display.language|language(kotlin.String?){}[0]
+    final fun qualityBadges(watch.kivo.player.api.models/Version?): kotlin.collections/List<kotlin/String> // watch.kivo.player.core.display/Display.qualityBadges|qualityBadges(watch.kivo.player.api.models.Version?){}[0]
     final fun reason(kotlin/String): kotlin/String // watch.kivo.player.core.display/Display.reason|reason(kotlin.String){}[0]
     final fun resolution(watch.kivo.player.api.models/Resolution): kotlin/String // watch.kivo.player.core.display/Display.resolution|resolution(watch.kivo.player.api.models.Resolution){}[0]
 }

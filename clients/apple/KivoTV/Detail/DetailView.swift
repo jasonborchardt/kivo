@@ -118,6 +118,8 @@ struct DetailPage<Hero: View, Rows: View>: View {
 struct HeroTitle: View {
     let work: WorkSummary
     let details: [String]
+    /// The selected version's quality, boxed after the year.
+    var badges: [String] = []
     let overview: String?
     @Environment(\.kivoPalette) private var palette
 
@@ -137,7 +139,7 @@ struct HeroTitle: View {
             }
             .frame(maxWidth: logo == nil ? 1100 : 560, maxHeight: logo == nil ? nil : 200, alignment: .leading)
             if !details.isEmpty {
-                Text(details.joined(separator: " · "))
+                DetailsLine(parts: details, badges: badges, after: DetailWords.badgesFollow(work))
                     .kivoStyle(KivoTokens.TextSize.sm)
                     .foregroundStyle(palette.textMuted)
             }
