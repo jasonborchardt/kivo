@@ -353,6 +353,7 @@ GET /api/v1/works/<id1>
           "durationMs": 7200000,
           "fileId": "<id16>",
           "name": "Heatwave Seeded (1995) 1.mkv",
+          "path": "<tmp>/Heatwave Seeded (1995)/Heatwave Seeded (1995) 1.mkv",
           "sizeBytes": 1073741824
         }
       ],
@@ -488,6 +489,7 @@ PATCH /api/v1/works/<id1>
           "durationMs": 7200000,
           "fileId": "<id16>",
           "name": "Heatwave Seeded (1995) 1.mkv",
+          "path": "<tmp>/Heatwave Seeded (1995)/Heatwave Seeded (1995) 1.mkv",
           "sizeBytes": 1073741824
         }
       ],
@@ -588,6 +590,7 @@ PATCH /api/v1/works/<id1>
           "durationMs": 7200000,
           "fileId": "<id16>",
           "name": "Heatwave Seeded (1995) 1.mkv",
+          "path": "<tmp>/Heatwave Seeded (1995)/Heatwave Seeded (1995) 1.mkv",
           "sizeBytes": 1073741824
         }
       ],
@@ -705,6 +708,7 @@ PATCH /api/v1/works/<id1>
           "durationMs": 7200000,
           "fileId": "<id16>",
           "name": "Heatwave Seeded (1995) 1.mkv",
+          "path": "<tmp>/Heatwave Seeded (1995)/Heatwave Seeded (1995) 1.mkv",
           "sizeBytes": 1073741824
         }
       ],
@@ -810,6 +814,7 @@ PATCH /api/v1/works/<id1>
           "durationMs": 7200000,
           "fileId": "<id16>",
           "name": "Heatwave Seeded (1995) 1.mkv",
+          "path": "<tmp>/Heatwave Seeded (1995)/Heatwave Seeded (1995) 1.mkv",
           "sizeBytes": 1073741824
         }
       ],
@@ -1022,6 +1027,7 @@ PATCH /api/v1/works/<id19>
           "durationMs": 0,
           "fileId": "<id21>",
           "name": "S01E01 3.mkv",
+          "path": "/media/shows2/Show <id8>/Season 01/S01E01 3.mkv",
           "sizeBytes": 1073741824
         }
       ],
@@ -1125,6 +1131,7 @@ PATCH /api/v1/works/<id5>
           "durationMs": 0,
           "fileId": "<id24>",
           "name": "a.m4b",
+          "path": "/media/audiobooks4/James S. A. Corey/Leviathan Wakes/a.m4b",
           "sizeBytes": 1073741824
         }
       ],
@@ -1225,6 +1232,7 @@ PATCH /api/v1/works/<id5>
           "durationMs": 0,
           "fileId": "<id24>",
           "name": "a.m4b",
+          "path": "/media/audiobooks4/James S. A. Corey/Leviathan Wakes/a.m4b",
           "sizeBytes": 1073741824
         }
       ],
@@ -1443,6 +1451,7 @@ PATCH /api/v1/works/<id19>/user-state/tracks
           "durationMs": 0,
           "fileId": "<id21>",
           "name": "S01E01 3.mkv",
+          "path": "/media/shows2/Show <id8>/Season 01/S01E01 3.mkv",
           "sizeBytes": 1073741824
         }
       ],
@@ -1504,6 +1513,7 @@ PATCH /api/v1/works/<id19>/user-state/tracks
           "durationMs": 0,
           "fileId": "<id21>",
           "name": "S01E01 3.mkv",
+          "path": "/media/shows2/Show <id8>/Season 01/S01E01 3.mkv",
           "sizeBytes": 1073741824
         }
       ],
@@ -1751,6 +1761,7 @@ POST /api/v1/works/<id5>/match
           "durationMs": 0,
           "fileId": "<id24>",
           "name": "a.m4b",
+          "path": "/media/audiobooks4/James S. A. Corey/Leviathan Wakes/a.m4b",
           "sizeBytes": 1073741824
         }
       ],

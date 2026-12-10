@@ -1,14 +1,17 @@
 package api
 
 import (
+	"context"
 	"net/http"
 	"net/http/httptest"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
 	"testing"
 
 	"github.com/mmcdole/kivo/internal/id"
+	"github.com/mmcdole/kivo/internal/store"
 )
 
 // TestPublicOperations checks which operations the spec opens to callers
@@ -180,5 +183,26 @@ func TestNoLibraryAccess(t *testing.T) {
 	// checks above would catch a leak.
 	if w := e.do("GET", "/api/v1/search?q=Heatwave", e.adminToken, nil); !strings.Contains(w.Body.String(), e.heat.Work.String()) {
 		t.Errorf("admin search: %d %s", w.Code, w.Body.String())
+	}
+}
+
+// TestVersionPartPathAdminOnly checks that an admin sees where each of a
+// version's files is, and anyone else sees its name but never its path.
+func TestVersionPartPathAdminOnly(t *testing.T) {
+	e := newEnv(t, serving{})
+	e.b.Write(func(ctx context.Context, tx *store.Tx) error {
+		_, err := tx.ExecContext(ctx, `UPDATE user SET all_libraries = 1 WHERE id = ?`, e.nobody)
+		return err
+	})
+	part := func(token string) map[string]any {
+		d := decode[map[string]any](t, e.do("GET", "/api/v1/works/"+e.heat.Work.String(), token, nil))
+		return d["versions"].([]any)[0].(map[string]any)["parts"].([]any)[0].(map[string]any)
+	}
+	admin, friend := part(e.adminToken), part(e.session(e.nobody))
+	if p, _ := admin["path"].(string); !filepath.IsAbs(p) || filepath.Base(p) != admin["name"] {
+		t.Errorf("admin's path %q, want an absolute path ending %q", p, admin["name"])
+	}
+	if _, ok := friend["path"]; ok || friend["name"] != admin["name"] {
+		t.Errorf("friend's part %v, want its name and no path", friend)
 	}
 }

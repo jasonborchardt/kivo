@@ -546,7 +546,7 @@ func TestVersionTracks(t *testing.T) {
 		{Media: media.Track{Kind: media.Audio, Codec: "eac3", Language: "eng"}},
 		{Media: media.Track{Kind: media.Audio, Codec: "aac", Language: "jpn", Title: "Director's commentary"}},
 		{Source: "external", Media: media.Track{Kind: media.Subtitle, Codec: "subrip", Language: "jpn"}},
-	}}, "ja")
+	}}, "ja", false)
 	type facts struct{ original, commentary bool }
 	got := each(v.Tracks, func(t gen.Track) facts { return facts{deref(t.Original), deref(t.Commentary)} })
 	want := []facts{{false, false}, {true, false}, {false, false}, {false, true}, {false, false}}

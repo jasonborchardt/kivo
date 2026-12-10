@@ -4332,6 +4332,11 @@ export interface components {
             durationMs: number;
             /** Format: int64 */
             sizeBytes: number;
+            /**
+             * @description The file's absolute path, as last seen; only for an admin, as
+             *     Show files lists it.
+             */
+            path?: string;
         };
         /** @description An audio, video or subtitle track. Kind-specific data is under its type's name. */
         Track: {

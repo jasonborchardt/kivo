@@ -6038,6 +6038,11 @@ components:
           description: The file's name.
         durationMs: {type: integer}
         sizeBytes: {type: integer, format: int64}
+        path:
+          type: string
+          description: |
+            The file's absolute path, as last seen; only for an admin, as
+            Show files lists it.
 
     Track:
       type: object
