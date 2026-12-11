@@ -166,7 +166,7 @@ struct DetailPage<Rows: View, Actions: View>: View {
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(Text(work.labelledTitle))
             .accessibilityAddTraits(.isHeader)
-            if !details.isEmpty {
+            if !details.isEmpty || !badges.isEmpty {
                 DetailsLine(parts: details, badges: badges, after: DetailWords.badgesFollow(work))
                     .font(wide ? .subheadline : .footnote)
                     .foregroundStyle(palette.textMuted)

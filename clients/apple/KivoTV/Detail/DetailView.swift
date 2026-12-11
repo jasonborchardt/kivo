@@ -138,7 +138,7 @@ struct HeroTitle: View {
                     .lineLimit(2)
             }
             .frame(maxWidth: logo == nil ? 1100 : 560, maxHeight: logo == nil ? nil : 200, alignment: .leading)
-            if !details.isEmpty {
+            if !details.isEmpty || !badges.isEmpty {
                 DetailsLine(parts: details, badges: badges, after: DetailWords.badgesFollow(work))
                     .kivoStyle(KivoTokens.TextSize.sm)
                     .foregroundStyle(palette.textMuted)

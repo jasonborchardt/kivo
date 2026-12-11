@@ -11,23 +11,25 @@ struct FileInfoPanel: View {
     @Environment(\.kivoPalette) private var palette
 
     var body: some View {
-        ScrollView {
-            Grid(alignment: .leadingFirstTextBaseline, horizontalSpacing: KivoTokens.spacing * 10, verticalSpacing: KivoTokens.spacing * 3) {
-                ForEach(FileInfoRow.rows(facts)) { row in
-                    GridRow {
-                        Text(row.label)
-                            .foregroundStyle(palette.textMuted)
-                        Text(row.value)
-                            .fixedSize(horizontal: false, vertical: true)
-                            .focusable()
+        NavigationStack {
+            ScrollView {
+                Grid(alignment: .leadingFirstTextBaseline, horizontalSpacing: KivoTokens.spacing * 10, verticalSpacing: KivoTokens.spacing * 3) {
+                    ForEach(FileInfoRow.rows(facts)) { row in
+                        GridRow {
+                            Text(row.label)
+                                .foregroundStyle(palette.textMuted)
+                            Text(row.value)
+                                .fixedSize(horizontal: false, vertical: true)
+                                .focusable()
+                        }
                     }
                 }
+                .font(.callout)
+                .padding(.horizontal, KivoTokens.spacing * 20)
+                .padding(.vertical, KivoTokens.spacing * 10)
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
-            .font(.callout)
-            .padding(.horizontal, KivoTokens.spacing * 20)
-            .padding(.vertical, KivoTokens.spacing * 10)
-            .frame(maxWidth: .infinity, alignment: .leading)
+            .navigationTitle(String(localized: "File info"))
         }
-        .navigationTitle(String(localized: "File info"))
     }
 }
